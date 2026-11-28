@@ -116,6 +116,25 @@ def test_aliases_that_take_the_command_and_fallbacks():
     assert said == ["b", "fallback"]
 
 
+def test_run_aliases_says_which_alias_took_the_command():
+    # A soundpack's Execute tells an alias of the pack's own from a fallback answer this way.
+    engine = AutomationEngine()
+    first = engine.add_alias(
+        "c *", lambda c: None, priority=30, keep_evaluating=True, stop_scope="a", consumes=True
+    )
+    engine.add_alias("c *", lambda c: None, priority=20, stop_scope="b")
+    plain = engine.add_alias("score", lambda c: None, priority=40)
+    engine.add_alias("north", lambda c: None, priority=40, keep_evaluating=True)
+    fallback = engine.add_alias("*", lambda c: None, priority=-10, fallback=True)
+    sends, taker = engine.run_aliases("c fireball")
+    assert sends == [] and taker is first  # the first alias to take it
+    sends, taker = engine.run_aliases("score")
+    assert sends == [] and taker is plain  # one that stops everything after it
+    sends, taker = engine.run_aliases("north")
+    assert sends == [] and taker is fallback  # only noted, so the fallback answers it
+    assert AutomationEngine().run_aliases("look") == (["look"], None)
+
+
 def test_a_keep_evaluating_alias_that_doesnt_take_the_command_lets_it_through():
     engine = AutomationEngine()
     seen: list[str] = []

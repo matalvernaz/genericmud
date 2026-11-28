@@ -1896,6 +1896,69 @@ def test_history_add_takes_any_channel_name_up_to_the_equals_sign():
     ]
 
 
+_OWN_HISTORY = (
+    # MUSHclient's channel_history plugin, as Erion and five other packs bring it: its alias
+    # takes every history_add for the pack's own history keys.
+    '<aliases><alias match="^history_add (\\w[\\w ]*)=(.*)" enabled="y" regexp="y"'
+    ' script="history_add" sequence="100"/></aliases>'
+    "<script><![CDATA[\n"
+    "function history_add(name, line, wc)\n"
+    '  SetVariable("kept", (GetVariable("kept") or "") .. wc[1] .. "=" .. wc[2] .. "|")\n'
+    "end\n"
+    "]]></script>"
+)
+
+
+def test_history_add_a_packs_own_plugin_takes_reaches_the_channel_keys_too():
+    # genericMud answered history_add only when no alias of the pack's took it, so in Erion,
+    # which keeps its own history, the channel keys said "no messages" after hours of chat
+    # (#135). The pack's own history still gets every message.
+    sink, _engine, pack = _rules(_OWN_HISTORY)
+    pack._lua.execute('Execute("history_add all=Bob chats, hi")')
+    pack._lua.execute('Execute("history_add chat=Bob chats, hi")')
+    assert sink.sent == []
+    assert sink.filed == [("Bob chats, hi", "chat")]  # "all" is the whole output already
+    assert pack._api.get_var("kept") == "all=Bob chats, hi|chat=Bob chats, hi|"
+
+
+def test_a_line_a_packs_own_plugin_files_from_a_trigger_stays_where_it_was():
+    # Erion files its [INFO] lines from a trigger. genericMud's own answer moves such a line into
+    # the channel, which also moves its speech off the main channel. A pack that keeps its own
+    # history never had that, so its line stays put and a copy goes to the channel keys.
+    sink, engine, _pack = _rules(
+        _OWN_HISTORY
+        + '<triggers><trigger match="^\\[INFO\\] .*" regexp="y" enabled="y" send_to="12"'
+        ' sequence="100"><send>Execute("history_add info=%0")</send></trigger></triggers>'
+    )
+    line = engine.process_line(Line("[INFO] Bob has reached level 12."))
+    assert line.channel == "main"
+    assert sink.filed == [("[INFO] Bob has reached level 12.", "info")]
+
+
+def test_a_message_a_packs_own_plugin_keeps_is_one_line_without_colour_codes():
+    # The channel keys read it aloud, so it is filed the way mud.file files one: colour codes
+    # out, line breaks become spaces. The plugin's own pattern stops at the line break.
+    sink, _engine, pack = _rules(_OWN_HISTORY)
+    pack._lua.execute('Execute("history_add chat=\\27[1;32mBob\\27[0m chats,\\r\\nhi there")')
+    assert sink.filed == [("Bob chats, hi there", "chat")]
+
+
+def test_history_add_answered_by_genericmud_alone_is_filed_once():
+    # A pack without a history plugin of its own (Empire, Mystavaria) gets genericMud's answer,
+    # and a pack alias that only watches the command leaves genericMud's answer to file it.
+    # Keeping the message for the channel keys must not file it a second time either way.
+    sink, _engine, pack = _rules("")
+    pack._lua.execute('Execute("history_add chat=Bob chats, hi")')
+    assert sink.filed == [("Bob chats, hi", "chat")]
+    sink, _engine, pack = _rules(
+        '<aliases><alias match="^history_add (.*)" enabled="y" regexp="y" keep_evaluating="y"'
+        ' send_to="12" sequence="100"><send>SetVariable("seen", "%1")</send></alias></aliases>'
+    )
+    pack._lua.execute('Execute("history_add chat=Bob chats, hi")')
+    assert sink.filed == [("Bob chats, hi", "chat")]
+    assert pack._api.get_var("seen") == "chat=Bob chats, hi"
+
+
 def test_mushreader_commands_are_answered_even_when_the_pack_never_loads_mushreader():
     # Stellarmush and Mystavaria expect MushReader installed globally in MUSHclient, so they
     # never include it. genericMud only answered its commands when a pack included it, so

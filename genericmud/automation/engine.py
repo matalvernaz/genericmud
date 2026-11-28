@@ -1253,8 +1253,17 @@ class AutomationEngine:
         after all, so the diagnostic log never gets it, not even when a pattern runs out of
         time on it.
         """
+        return self.run_aliases(text, hidden=hidden)[0]
+
+    def run_aliases(self, text: str, *, hidden: bool = False) -> tuple[list[str], _Rule | None]:
+        """:meth:`process_input`, and the alias that took the line: None when none did.
+
+        A soundpack's Execute asks, to tell an alias of the pack's own from genericMud's
+        fallback answer to the same command (see ScriptApi.execute).
+        """
         stopped: set[str] = set()  # scopes an alias has stopped (see _Rule.stop_scope)
         consumed = False
+        taker: _Rule | None = None  # the first alias to consume the line
         for rule in list(self._aliases):
             if not rule.enabled or rule.stop_scope in stopped or (rule.fallback and consumed):
                 continue
@@ -1275,10 +1284,12 @@ class AutomationEngine:
             consumed = consumed or rule.consumes
             if not rule.keep_evaluating:
                 if rule.stop_scope is None:
-                    return []
+                    return [], taker or rule
                 stopped.add(rule.stop_scope)
                 consumed = True
-        return [] if consumed else [text]
+            if consumed and taker is None:
+                taker = rule
+        return ([] if consumed else [text]), taker
 
     def press_key(self, key: str) -> bool:
         if not self.has_key(key):

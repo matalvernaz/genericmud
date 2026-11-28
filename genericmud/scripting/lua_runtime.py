@@ -27,8 +27,7 @@ from pathlib import Path
 from lupa import LuaRuntime
 
 from genericmud.automation.engine import MatchContext
-from genericmud.render.ansi import strip_ansi
-from genericmud.scripting.api import ScriptApi
+from genericmud.scripting.api import ScriptApi, history_text
 from genericmud.scripting.guard import ScriptGuard, ScriptTimeout, error_reason
 
 _MAX_COMMANDS_PER_CALL = 100
@@ -610,8 +609,7 @@ class MudTable:
                 # A GMCP field the MUD left out arrives as nil, and would otherwise be filed
                 # as the word "None", or under a channel called "none".
                 raise ValueError("mud.file needs a channel name and the text to file")
-            pieces = [piece.strip() for piece in strip_ansi(str(text)).splitlines()]
-            api.file_in_history(str(channel), " ".join(piece for piece in pieces if piece))
+            api.file_in_history(str(channel), history_text(str(text)))
 
         return factory
 

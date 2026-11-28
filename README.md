@@ -391,7 +391,10 @@ tenth — all without touching the main output. A script can also put a line in 
 channel's history without showing or saying it, with `mud.file(channel, text)`.
 That suits a MUD that sends its chat as GMCP data, and the scripting guide has
 the three lines it takes. The keys that review the output pass over a line filed
-that way, since the output never showed it; the channel keys read it.
+that way, since the output never showed it; the channel keys read it. What a
+MUSHclient soundpack keeps in its channel history reaches these keys too, even
+when the pack has history keys of its own, as Erion does: each of the pack's
+buffers is a channel here, under the pack's name for it.
 
 **Alt+Shift+L** starts and stops writing everything to a log file, if you want a
 transcript to read later. In a world's details you can have it log automatically

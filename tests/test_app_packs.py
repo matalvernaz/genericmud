@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from genericmud.app import EngineApp
+from genericmud.config.keymap import load_keymap
 from genericmud.packs import PackStore
 from genericmud.packs.__main__ import main as packs_main
 from genericmud.protocol.telnet import OPT_MSDP, WILL, DataReceived, Negotiation, Subnegotiation
@@ -244,6 +245,65 @@ def _install_mush(store, tmp_path, xml: str, world: str = "mud") -> None:
     src = tmp_path / "pack.xml"
     src.write_text(xml, encoding="latin-1")
     store.install(src, world=world, trust=True)
+
+
+def test_the_channel_keys_hear_what_a_packs_own_history_keeps(tmp_path):
+    # Erion keeps its own channel history, whose alias takes every history_add, and files its
+    # chat from MSDP data. genericMud's channel keys said "no messages" there after hours of
+    # chat (#135). The data can come after its line or before it; either way the channel keys
+    # read the message and the output review reads each line once.
+    store = PackStore(tmp_path / "store")
+    _install_mush(
+        store,
+        tmp_path,
+        '<muclient><plugin id="history"/>'
+        '<aliases><alias match="^history_add (\\w[\\w ]*)=(.*)" enabled="y" regexp="y"'
+        ' script="history_add" sequence="100"/></aliases>'
+        "<script><![CDATA[\n"
+        "function history_add(name, line, wc)\n"
+        '  SetVariable("kept", (GetVariable("kept") or "") .. wc[1] .. "=" .. wc[2] .. "|")\n'
+        "end\n"
+        "function OnPluginTelnetSubnegotiation(t, data)\n"
+        "  if t ~= 69 then return end\n"
+        '  local message = string.match(data, "\\2(.*)$")\n'
+        '  Execute("history_add all=" .. message)\n'
+        '  Execute("history_add chat=" .. message)\n'
+        "end\n"
+        "]]></script></muclient>",
+        world="erion",
+    )
+    backend = RecordingBackend()
+    sent: list[str] = []
+    app = EngineApp(
+        VoiceRouter(backend, clock=lambda: 0.0),
+        send=sent.append,
+        post=lambda _message: None,
+        packs=store,
+        keymap=load_keymap("vipmud"),
+    )
+    app.on_connect("erion")
+    app.on_telnet_event(Negotiation(WILL, OPT_MSDP))
+    app.on_telnet_event(DataReceived(b"You are in the tavern.\r\n"))
+    app.on_telnet_event(DataReceived(b"Bob chats, 'hi'\r\n"))
+    app.on_telnet_event(Subnegotiation(OPT_MSDP, b"\x01CHAT\x02Bob chats, 'hi'"))
+    app.on_telnet_event(Subnegotiation(OPT_MSDP, b"\x01CHAT\x02Ann chats, 'yo'"))
+    app.on_telnet_event(DataReceived(b"Ann chats, 'yo'\r\n"))
+    assert sent == []
+
+    def said(key: str) -> str:
+        app._handle_key(key)
+        return backend.spoken[-1]
+
+    assert said("ctrl+alt+right") == "chat: Ann chats, 'yo'"
+    assert said("ctrl+alt+up") == "Bob chats, 'hi'"
+    assert said("alt+c") == "Ann chats, 'yo'"
+    assert said("alt+up") == "Bob chats, 'hi'"
+    assert said("alt+up") == "You are in the tavern."
+    assert said("alt+down") == "Bob chats, 'hi'"
+    assert said("alt+down") == "Ann chats, 'yo'"
+    assert app.engine.get_var("kept") == (
+        "all=Bob chats, 'hi'|chat=Bob chats, 'hi'|all=Ann chats, 'yo'|chat=Ann chats, 'yo'|"
+    )
 
 
 def test_a_mushclient_packs_connect_disconnect_and_close_hooks_follow_the_session(tmp_path):

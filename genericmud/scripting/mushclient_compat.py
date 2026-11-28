@@ -4216,7 +4216,9 @@ class MushclientPack:
             (r"^tts_disable_silent$", lambda _ctx: self._api.set_line_speech(False)),
             (r"^tts_enable_silent$", lambda _ctx: self._api.set_line_speech(True)),
             # channel_history.xml: file a line under a channel for the review keys. Its alias
-            # is "history_add *=*", so the channel is everything before the first "=".
+            # is "history_add *=*", so the channel is everything before the first "=". A pack
+            # that brings the plugin answers the command itself, and ScriptApi.execute keeps
+            # the message for genericMud's channel keys as well.
             (
                 r"^history_add ([^=]*)=(.*)$",
                 lambda ctx: self._api.file_in_history(ctx.wildcards[1], ctx.wildcards[2]),

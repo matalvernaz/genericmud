@@ -18,6 +18,7 @@ from pathlib import Path
 from genericmud.automation.channels import ChannelPolicy
 from genericmud.automation.engine import AutomationEngine, Callback
 from genericmud.automation.variables import format_value
+from genericmud.render.ansi import strip_ansi
 from genericmud.safepath import inside, is_absolute, is_traversal, is_unc, real_path
 
 # Channels that carry the primary spoken output + app alerts. A pack must not be able to set
@@ -34,6 +35,9 @@ _MAX_ACTIVE_TIMERS = 1000  # outstanding pack timers; further add_timer calls ar
 _MIN_TIMER_DELAY = 0.01  # clamp near-zero delays so a self-rearming timer can't busy-spin the loop
 _MAX_VAR_VALUE_LEN = 1_000_000  # 1 MB; a longer var/shared value is refused
 _MAX_EXECUTE_DEPTH = 20  # an alias that executes itself must terminate without recursion overflow
+# MUSHclient's channel_history command: the channel is everything before the first "=", as the
+# plugin's own "history_add *=*" has it, and the message is the rest, line breaks and all.
+_HISTORY_ADD_RE = re.compile(r"history_add ([^=\r\n]*)=(.*)", re.DOTALL)
 _COMMAND_VARIABLE_RE = re.compile(r"\$\{([^{}]+)\}")
 _MISSING = object()
 _MAX_REAL_ROOTS = 64  # resolved sound roots kept per pack; @sppath can be set to anything
@@ -48,6 +52,14 @@ MESSAGE_BUTTONS = {
     "abortretryignore": ("abort", "retry", "ignore"),
 }
 _MESSAGE_ICONS = frozenset({"!", "?", "i", "."})
+
+
+def history_text(text: str) -> str:
+    """A message as the channel review keys read it aloud: colour codes out, and one line,
+    its line breaks become spaces. The spacing inside each line is kept, because a trigger
+    filing the line it matched is found by that text."""
+    pieces = [piece.strip() for piece in strip_ansi(str(text)).splitlines()]
+    return " ".join(piece for piece in pieces if piece)
 
 
 def _is_index(value: object, count: int) -> bool:
@@ -107,10 +119,35 @@ class ScriptApi:
             return
         self._execute_depth += 1
         try:
-            for out in self._engine.process_input(str(text)):
+            text = str(text)
+            sends, taker = self._engine.run_aliases(text)
+            for out in sends:
                 self._engine.sink.send(out)
+            if taker is not None and not taker.fallback:
+                self._keep_pack_history(text)
         finally:
             self._execute_depth -= 1
+
+    def _keep_pack_history(self, command: str) -> None:
+        """Keep a message a pack filed in a channel history of its own for genericMud's channel
+        keys as well.
+
+        MUSHclient's channel_history plugin, which Erion and other packs bring, takes every
+        ``history_add <channel>=<message>`` for the pack's own history keys, and genericMud's
+        answer to that command (see :meth:`file_in_history`) runs only when nothing of the
+        pack's took it. So in those worlds the channel keys never had a message (#135).
+
+        The message goes to the channel as a line of its own, never moving the line it came
+        with: the pack keeps its history its own way, so that line is shown and spoken as it
+        always was. "all" is the whole output, which the output review keys read already.
+        """
+        match = _HISTORY_ADD_RE.match(command)
+        if match is None:
+            return
+        channel = match.group(1).strip().lower()
+        message = history_text(match.group(2))
+        if channel and channel != "all" and message:
+            self._engine.sink.file_line(message, channel)
 
     def expand_command(
         self,
