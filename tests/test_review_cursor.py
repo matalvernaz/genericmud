@@ -183,3 +183,62 @@ def test_go_to_column_on_an_empty_line_is_harmless():
     buffer.append(Line("   "))
     cursor = ReviewCursor(buffer)
     assert cursor.go_to_column(2) == ""
+
+
+def _with_copies() -> Buffer:
+    """Two lines the output showed, each followed by a copy kept only for a channel."""
+    buffer = Buffer()
+    buffer.append(Line("one"))
+    buffer.append(Line("a copy for the chat channel", channel="chat", shown=False))
+    buffer.append(Line("two"))
+    buffer.append(Line("another copy", channel="chat", shown=False))
+    return buffer
+
+
+def test_review_passes_over_lines_kept_only_for_a_channel():
+    cursor = ReviewCursor(_with_copies())
+    assert cursor.enter() == "two"
+    assert cursor.prev_line() == "one"
+    assert cursor.prev_line() == "one"  # clamped at the oldest line shown
+    assert cursor.next_line() == "two"
+    assert cursor.next_line() == "two"  # clamped at the newest line shown
+    assert cursor.top() == "one"
+    assert cursor.bottom() == "two"
+    assert cursor.recall(1) == "two"
+    assert cursor.recall(2) == "one"
+    assert cursor.recall(1, channel="chat") == "another copy"  # a channel's recall reads them
+    assert cursor.search("copy") == ""
+
+
+def test_go_to_a_copys_place_lands_on_a_line_the_output_showed():
+    cursor = ReviewCursor(_with_copies())
+    assert cursor.go_to(1) == "one"  # the nearest older line shown
+    assert cursor.go_to(3) == "two"
+    buffer = Buffer()
+    buffer.append(Line("filed before anything was shown", channel="chat", shown=False))
+    buffer.append(Line("the first line shown"))
+    assert ReviewCursor(buffer).go_to(0) == "the first line shown"  # nothing older: the newer
+
+
+def test_a_window_line_is_never_taken_for_its_copy():
+    # The window names its caret's line by its words and its distance from the newest line it
+    # shows, and it never showed the copy beside it.
+    buffer = Buffer()
+    buffer.append(Line("same words"))
+    buffer.append(Line("same words", channel="chat", shown=False))
+    buffer.append(Line("tail"))
+    cursor = ReviewCursor(buffer)
+    assert cursor.go_to_output_line("same words", 1) is True
+    assert cursor.current_line() == "same words"
+    assert cursor.next_line() == "tail"
+    assert cursor.go_to_output_line("never shown", 0) is False
+
+
+def test_an_output_with_nothing_shown_reads_as_empty():
+    buffer = Buffer()
+    buffer.append(Line("a copy for the chat channel", channel="chat", shown=False))
+    cursor = ReviewCursor(buffer)
+    assert cursor.enter() == ""
+    assert cursor.top() == ""
+    assert cursor.prev_line() == ""
+    assert cursor.recall(1) == ""

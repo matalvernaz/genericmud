@@ -106,13 +106,7 @@ class KeyActionsMixin:
         from_end = message.get("from_end")
         if not text or not isinstance(from_end, int):
             return False
-        lines = self.buffer.lines()
-        matches = [index for index, line in enumerate(lines) if line.plain_text == text]
-        if not matches:
-            return False
-        near = len(lines) - 1 - max(0, from_end)
-        self.review.go_to(min(matches, key=lambda index: abs(index - near)))
-        return True
+        return self.review.go_to_output_line(text, from_end)
 
     def _handle_key(self, combo: str) -> None:
         action = self.keymap.get(combo)

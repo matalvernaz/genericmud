@@ -390,7 +390,8 @@ those channels, **Ctrl+Alt+Up/Down** scroll within the one you're on, and
 tenth — all without touching the main output. A script can also put a line in a
 channel's history without showing or saying it, with `mud.file(channel, text)`.
 That suits a MUD that sends its chat as GMCP data, and the scripting guide has
-the three lines it takes.
+the three lines it takes. The keys that review the output pass over a line filed
+that way, since the output never showed it; the channel keys read it.
 
 **Alt+Shift+L** starts and stops writing everything to a log file, if you want a
 transcript to read later. In a world's details you can have it log automatically

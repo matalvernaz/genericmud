@@ -241,13 +241,9 @@ class LinksMixin:
         several links follows the one under the caret rather than giving up. A line that can't
         be found follows nothing.
         """
-        lines = self.buffer.lines()
-        near = len(lines) - 1 - max(0, from_end)
-        matches = [index for index, line in enumerate(lines) if line.plain_text == text]
-        if not text.strip() or not matches:
+        if not text.strip() or not self.review.go_to_output_line(text, from_end):
             self._speak_review("no link on this line")
             return
-        self.review.go_to(min(matches, key=lambda index: abs(index - near)))
         if column >= 0:
             self.review.go_to_column(column)
         self._activate_link()

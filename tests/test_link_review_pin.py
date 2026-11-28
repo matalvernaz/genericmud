@@ -164,6 +164,7 @@ MOVES = {
     "enter": (),
     "exit": (),
     "go_to": (0,),
+    "go_to_output_line": ("Go further", 0),
     "next_line": (),
     "prev_line": (),
     "top": (),

@@ -70,7 +70,7 @@ class AppSink(EngineSink):
         self._log_line(text)
 
     def file_line(self, text: str, channel: str) -> None:
-        self._buffer.append(Line(text, channel=channel))
+        self._buffer.append(Line(text, channel=channel, shown=False))
 
     def recent_lines(self, count: int) -> list[str]:
         start = max(0, len(self._buffer) - count)

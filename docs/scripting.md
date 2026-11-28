@@ -622,7 +622,8 @@ a script because they carry important accessible output.
 
 `mud.file(channel, text)` puts a line in a channel's history without showing it
 or saying it. The channel review keys (Ctrl+Alt+Left and Right, then Up and
-Down) find it there, the same as a line a trigger routed to that channel.
+Down) find it there, the same as a line a trigger routed to that channel. The
+keys that review the output pass over it, since the output never showed it.
 
 It suits a MUD that sends its chat as GMCP data as well as text. The message is
 already in the output once, and this files a copy under its channel without your

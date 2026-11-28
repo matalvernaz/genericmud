@@ -50,13 +50,32 @@ class ReviewCursor:
         count = len(self._buffer)
         self._seq = self._buffer[max(0, min(index, count - 1))].seq if count else 0
 
+    def _shown_from(self, index: int, step: int) -> int | None:
+        """The first line the output showed from ``index`` on, going ``step`` (1 toward the
+        newest, -1 toward the oldest); None when there is none that way.
+
+        A line filed only for its channel's history (see ``Line.shown``) was never in the
+        output, so reviewing the output passes over it.
+        """
+        count = len(self._buffer)
+        while 0 <= index < count:
+            if self._buffer[index].shown:
+                return index
+            index += step
+        return None
+
+    def _newest_shown(self) -> int:
+        newest = len(self._buffer) - 1
+        found = self._shown_from(newest, -1)
+        return newest if found is None else found
+
     # --- line ---
 
     def enter(self) -> str:
         """Enter review at the most recent line; freezes auto-scroll for the caller."""
         self._pin = None
         self.active = True
-        self._set_line(len(self._buffer) - 1)
+        self._set_line(self._newest_shown())
         self._word = self._char = 0
         return self._line_text()
 
@@ -65,12 +84,38 @@ class ReviewCursor:
         self.active = False
 
     def go_to(self, index: int) -> str:
-        """Enter review on the buffer line at ``index`` (clamped), at its first word."""
+        """Enter review on the buffer line at ``index`` (clamped), at its first word.
+
+        A line the output never showed isn't a place to stand: the nearest older line it did
+        show is taken instead, or the nearest newer one when there is no older.
+        """
         self._pin = None
         self.active = True
-        self._set_line(index)
+        index = max(0, min(index, len(self._buffer) - 1))
+        found = self._shown_from(index, -1)
+        if found is None:
+            found = self._shown_from(index, 1)
+        self._set_line(index if found is None else found)
         self._word = self._char = 0
         return self._line_text()
+
+    def go_to_output_line(self, text: str, from_end: int) -> bool:
+        """Enter review on the line a window's caret is on, named by its words and by how far
+        it sits from the newest line the window shows.
+
+        The window counts only the lines the output showed, so this does too: a line filed
+        only for its channel's history can carry the very same words right beside it. Where
+        the words appear more than once, the distance picks which. False when no line the
+        output showed has these words, leaving the cursor where it was.
+        """
+        lines = self._buffer.lines()
+        shown = [index for index, line in enumerate(lines) if line.shown]
+        places = [place for place, index in enumerate(shown) if lines[index].plain_text == text]
+        if not places:
+            return False
+        near = len(shown) - 1 - max(0, from_end)
+        self.go_to(shown[min(places, key=lambda place: abs(place - near))])
+        return True
 
     def go_to_column(self, column: int) -> str:
         """Enter the current line at the word holding ``column``, counted from its start.
@@ -96,25 +141,30 @@ class ReviewCursor:
 
     def next_line(self) -> str:
         self._pin = None
-        self._set_line(self._index() + 1)
+        here = self._index()
+        found = self._shown_from(here + 1, 1)
+        self._set_line(here if found is None else found)
         self._word = self._char = 0
         return self._line_text()
 
     def prev_line(self) -> str:
         self._pin = None
-        self._set_line(self._index() - 1)
+        here = self._index()
+        found = self._shown_from(here - 1, -1)
+        self._set_line(here if found is None else found)
         self._word = self._char = 0
         return self._line_text()
 
     def top(self) -> str:
         self._pin = None
-        self._set_line(0)
+        found = self._shown_from(0, 1)
+        self._set_line(0 if found is None else found)
         self._word = self._char = 0
         return self._line_text()
 
     def bottom(self) -> str:
         self._pin = None
-        self._set_line(len(self._buffer) - 1)
+        self._set_line(self._newest_shown())
         self._word = self._char = 0
         return self._line_text()
 
@@ -157,11 +207,17 @@ class ReviewCursor:
     # --- recall / search / copy ---
 
     def recall(self, n: int, channel: str | None = None) -> str:
-        """Return the n-th most recent line (1 = newest), optionally filtered to a channel."""
+        """Return the n-th most recent line (1 = newest), optionally filtered to a channel.
+
+        Without a channel, the lines the output showed; a channel's own recall also reads the
+        lines filed only for its history.
+        """
         if not (1 <= n <= RECALL_MAX):
             return ""
         lines = self._buffer.lines()
-        if channel is not None:
+        if channel is None:
+            lines = [line for line in lines if line.shown]
+        else:
             lines = [line for line in lines if line.channel == channel]
         index = len(lines) - n
         if index < 0:
@@ -195,7 +251,10 @@ class ReviewCursor:
             indices = range(start, -1, -1)
         needle = term if case_sensitive else term.lower()
         for i in indices:
-            haystack = self._buffer[i].plain_text
+            line = self._buffer[i]
+            if not line.shown:
+                continue  # never in the output, so not something to find in it
+            haystack = line.plain_text
             if needle in (haystack if case_sensitive else haystack.lower()):
                 self._set_line(i)
                 self._word = self._char = 0
@@ -221,7 +280,11 @@ class ReviewCursor:
     def _line_text(self) -> str:
         if len(self._buffer) == 0:
             return ""
-        return self._buffer[self._index()].plain_text
+        line = self._buffer[self._index()]
+        # The cursor rests on a line the output didn't show only when the output has shown
+        # nothing yet, or when the ring dropped the reader's line and the oldest one left is
+        # such a line. There is nothing of the output to read there.
+        return line.plain_text if line.shown else ""
 
     # --- MXP links ---
 

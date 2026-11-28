@@ -76,6 +76,11 @@ class Line:
     # back through the scrollback still finds it, and no expiry bookkeeping can leave an entry
     # pointing at the wrong message.
     links: list[Link] = field(default_factory=list)
+    # False for a line kept only for its channel's history: a soundpack's history_add or a
+    # world's mud.file filed it without showing or saying it, usually because the MUD sent the
+    # message as data as well as a line. The channel keys read it; the output review passes
+    # over it, since the output never had it.
+    shown: bool = True
 
 
 class Buffer:
