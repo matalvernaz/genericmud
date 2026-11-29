@@ -8,6 +8,37 @@ fails the build on purpose.
 
 Entries start at 0.7.1. Earlier releases were tagged before this file existed.
 
+## 0.30.3 — 2026-11-29
+
+**Soundpacks that keep their own channel history**
+
+* In Erion, and in other worlds whose soundpack keeps a channel history of its own, the channel
+  keys now reach every channel the soundpack keeps, under the soundpack's name for each.
+  Ctrl+Alt+Left and Right used to say "tell: no messages" there however long you'd been
+  chatting, and Alt+C found no chat, because the soundpack kept every message for its own
+  history keys and genericMud's channel history never saw them. The soundpack's own history
+  keys work as they did. In Erion, Alt+T still finds no tell, since Erion calls that channel
+  tells, but Ctrl+Alt+Left and Right get you to it. RareBird15 reported it.
+
+**Typing while a MUD hides it**
+
+* While a MUD hides what you type without having asked for a password, stacked commands,
+  speedwalks and genericMud's slash commands now work as they do the rest of the time, so
+  n;n;look, .3n2e and /logs no longer reach the game as typed. 0.30.2 let your soundpack and
+  your aliases see such a line, but anything they didn't take went to the MUD whole. Found
+  while looking into RareBird15's report.
+* What you type at a password prompt still goes straight to the MUD exactly as typed. As in
+  MUSHclient, though, at a prompt worded in a way genericMud doesn't recognise, a password
+  containing the command separator is now split, and one that reads as a speedwalk, like
+  .2news, is walked.
+
+**Changed on purpose**
+
+* The output review keys, their search and Ctrl+1 to 0 no longer read what a script files with
+  `mud.file`, or what a soundpack files in a channel's history. They used to read those copies
+  as if the MUD had shown them, so a message the output showed could be read twice. The channel
+  keys still read them.
+
 ## 0.30.2 — 2026-11-24
 
 **Soundpacks**
