@@ -119,8 +119,11 @@ in memory until its session closes; it is not saved across restarts. There is no
 automatic pruning that could silently discard drafts. Long sessions may require
 manual deletion. Native edits do not copy or reconcile a second Python document;
 submission and prefix search scan the current text. Large-buffer latency and screen
-reader response still need field testing. Lines scroll horizontally rather than
-wrapping; VIPMud's exact wrapped-line behavior remains outside the compatibility claim.
+reader response still need field testing. A long row wraps onto the next display line, as it
+does in Standard and as VIP Mud does, so nothing runs off the right-hand edge; the document
+still counts one `\n` as one command, so a wrap is never a second command. VIPMud's exact
+wrapped-line behavior — where the caret goes when the display line ends — remains outside the
+compatibility claim.
 
 Cocoa selection uses UTF-16 positions in the tested wx build while GetRange reads
 code points. The optional editor converts those positions explicitly, and other

@@ -236,7 +236,8 @@ on — and the commands you sent are in the usual Up history. A draft you never 
 is only in the buffer, so leaving one behind says how many are waiting there.
 
 The editable buffer holds old commands and several unsent drafts in their original
-places. Up and Down move through those lines. Down on the final unfinished line
+places. Up and Down move through those lines — a line long enough to wrap onto a
+second display line takes one press per display line. Down on the final unfinished line
 adds an empty tail without sending the draft. Tab back from Output, or Ctrl+Enter,
 returns to the existing tail; a final draft remains there. Typing from Output
 also goes to that tail, preserving letter case and non-English characters on GTK too.
@@ -265,7 +266,8 @@ Standard keeps its existing wx keyboard mapping.
 
 Passwords use a separate temporary field and never enter the document. Closing a
 session discards its in-memory buffer. There is no automatic pruning of old drafts;
-long sessions may need manual deletion. Lines scroll horizontally instead of wrapping.
+long sessions may need manual deletion. A long command wraps onto the next display
+line, as it does in Standard and in VIP Mud, so nothing runs off the right-hand edge.
 This first version supports the default Line Entry Mode; its Off setting, VIPMud
 script-brace assembly, and exact mouse/IME behavior remain outside the compatibility
 claim. The original VIPMud behavior was corroborated by a user's keyboard/NVDA
