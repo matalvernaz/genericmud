@@ -43,6 +43,8 @@ cursor is on, and commands you sent are in its Up history; a draft you never sen
 is only in the buffer, so leaving one says how many lines are still waiting there.
 If you send the line Standard shows, switching back puts the cursor on a fresh line.
 In the editable buffer, Up and Down move through old commands and unsent drafts.
+A command too long for the box wraps onto the next display line instead of running off
+the edge, as it does in Standard, so Up and Down take one press per display line there.
 Down at an unfinished tail adds a blank line without sending the draft.
 Enter executes one logical line; older lines are copied to the tail.
 Shift+Enter executes the line or selected text in place, preserving the selection.

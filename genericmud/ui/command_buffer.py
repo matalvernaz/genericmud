@@ -18,7 +18,12 @@ from genericmud.ui.command_document import (
 
 class CommandEntryCtrl(wx.TextCtrl):
     def __init__(self, parent: wx.Window):
-        super().__init__(parent, style=wx.TE_MULTILINE | wx.TE_DONTWRAP | wx.TE_PROCESS_ENTER)
+        # Wraps rather than scrolling sideways, as VIP Mud does and as the standard box already
+        # does: a long "say" is read and edited as several display lines instead of running off
+        # the right-hand edge. Nothing in this class or in command_document depends on a display
+        # line -- every rule counts in the text, where one "\n" is one command -- so wrapping
+        # changes how the document is drawn, not what it means.
+        super().__init__(parent, style=wx.TE_MULTILINE | wx.TE_PROCESS_ENTER)
         self.SetMinSize((-1, self.GetCharHeight() * 5 + 8))
         self.execute: Callable[[bool], None] | None = None
         self._recall = CompletionCycler()

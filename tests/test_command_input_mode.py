@@ -211,6 +211,16 @@ def test_an_open_tab_switches_mode_and_keeps_what_was_typed(frame):
         # Nothing to do the second time: switching twice is not a rebuild.
         assert panel.apply_command_input_mode("editable") is False
 
+        # The buffer wraps a long command instead of scrolling it off the edge, as VIP Mud and
+        # the standard box both do, and wrapping never adds a line break: the editing rules count
+        # in the text, where one "\n" is one command, so a wrap that inserted one would send a
+        # single command as two.
+        assert not panel.input.GetWindowStyle() & wx.TE_DONTWRAP
+        long_command = "say " + "x" * 200
+        panel.input.SetValue(long_command)
+        assert panel.input.GetValue() == long_command
+        assert panel.input.line_number() == 0  # still one command, however many display lines
+
         # And back: only the line the caret is on comes across. The buffer keeps every command
         # it has sent, so carrying the whole document out made the next Enter send the session
         # again -- see the test below for the sequence that showed it.
