@@ -28,3 +28,21 @@ HTML_ENTITIES: dict[str, str] = {
 }
 HTML_ENTITIES["nbsp"] = " "  # a space, not U+00A0: see above
 HTML_ENTITIES["apos"] = "'"
+
+# The six names genericMud read before it had the whole table. They still read in any capitals,
+# as they always did (&AMP;, &Lt;); every other name only as HTML writes it.
+_ANY_CAPITALS = frozenset({"amp", "lt", "gt", "quot", "apos", "nbsp"})
+
+
+def html_entity(name: str) -> str | None:
+    """What ``&name;`` stands for in HTML, or None when HTML has no such name.
+
+    HTML's names are case sensitive -- ``&Aacute;`` is a capital A-acute, ``&aacute;`` a small
+    one -- so a name is looked up as written, and only the six basics in other capitals too.
+    Folding every name would take an MXP world's own variable for HTML's: a MUD that keeps
+    Intelligence in ``&Int;`` would be heard saying the integral sign, which is ``&int;``.
+    """
+    known = HTML_ENTITIES.get(name)
+    if known is None and name.lower() in _ANY_CAPITALS:
+        known = HTML_ENTITIES[name.lower()]
+    return known

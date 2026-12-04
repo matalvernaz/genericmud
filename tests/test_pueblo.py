@@ -159,6 +159,22 @@ def test_an_entity_name_keeps_its_capitals():
     assert _read(parser, "&AMP; &LT;") == ["& <"]
 
 
+def test_only_the_six_basics_are_read_in_any_capitals():
+    # HTML writes each name one way. &AMP; has always read here and still does; a name in
+    # capitals HTML doesn't use is the world's own word, as it was before the whole table.
+    parser = PuebloParser()
+    parser.feed(START)
+    assert _read(parser, "&AMP; &Int; &int;") == ["& &Int; ∫"]
+
+
+def test_an_entity_with_a_digit_in_its_name_is_read_too():
+    # Seven of HTML's names carry a digit, and the pattern that finds an entity stopped at
+    # letters, so these stayed as written on a Pueblo world while an MXP world read them.
+    parser = PuebloParser()
+    parser.feed(START)
+    assert _read(parser, "10 m&sup2;, &frac12; and &there4;") == ["10 m², ½ and ∴"]
+
+
 def test_a_script_is_not_read_aloud():
     parser = PuebloParser()
     parser.feed(START)

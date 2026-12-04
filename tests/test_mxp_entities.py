@@ -78,6 +78,16 @@ def test_the_html_entities_cannot_be_redefined():
     assert parser.feed("5 &lt; 6").text == "5 < 6"
 
 
+def test_a_variable_named_like_an_html_entity_in_other_capitals_keeps_its_value():
+    # HTML's names are case sensitive, so &Int; is not HTML's &int;, the integral sign: a world
+    # that keeps Intelligence in &Int; is heard saying its number. Only the six basics
+    # genericMud has always read are read in any capitals, and HTML's own spelling still wins.
+    parser = _parser()
+    parser.feed(SECURE + '<!ENTITY Int "16">')
+    parser.feed(SECURE + '<!ENTITY Not "none">')
+    assert parser.feed("&Int; &Not; &AMP; &int;").text == "16 none & ∫"
+
+
 def test_delete_forgets_a_variable():
     parser = _parser()
     parser.feed(SECURE + '<!ENTITY hp "50">')

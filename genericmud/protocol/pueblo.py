@@ -33,7 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from genericmud.model.buffer import Link
-from genericmud.protocol.entities import HTML_ENTITIES
+from genericmud.protocol.entities import html_entity
 from genericmud.protocol.marks import (
     LINK_MARK_COUNT,
     has_marks,
@@ -78,15 +78,13 @@ _BREAKS = re.compile(r"<br\s*/?>|</p\s*>|<p\b[^<>]*>|<hr\s*/?>", re.IGNORECASE)
 # every opening that had no close.
 _SILENT_OPEN = re.compile(r"<(script|style|title)\b[^<>]*>", re.IGNORECASE)
 _TAG = re.compile(r"<[^<>]*>")
-_ENTITY = re.compile(r"&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);")
+# A name starts with a letter and may carry digits after it, as &sup2; and &frac12; do.
+_ENTITY = re.compile(r"&(#[xX]?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);")
 # A command link, as Pueblo writes it, with the older href form some worlds used instead:
 # <a xch_cmd="north">north</a> and <a href="xch_cmd:north">north</a>. An unclosed one runs to
 # the end of its line rather than being thrown away, which is what a browser would do.
 _LINK = re.compile(r"<a\b([^<>]*)>(.*?)(?=</a\s*>|$)", re.IGNORECASE | re.DOTALL)
 _ATTRIBUTE = re.compile(r"\b([a-zA-Z_:-]+)\s*=\s*(\"([^\"]*)\"|'([^']*)'|([^\s>]+))")
-# The HTML names a Pueblo world may write, which is the whole HTML 4 set: a world escapes what
-# it sends, so a name arrives as "C&icirc;wen" and a screen reader would spell out the entity.
-_ENTITIES = HTML_ENTITIES
 
 
 @dataclass(frozen=True)
@@ -285,7 +283,8 @@ def _read_entities(text: str) -> str:
     """The characters behind ``&lt;``, ``&amp;``, ``&nbsp;`` and their numbered forms.
 
     A named entity this does not know is left as it stands: the world wrote something, and the
-    reader is owed it rather than a silent gap. Pueblo uses the small HTML set.
+    reader is owed it rather than a silent gap. A world escapes what it sends, so a name arrives
+    as ``C&icirc;wen``: Pueblo reads the whole HTML 4 set, as :func:`html_entity` does.
     """
 
     return _ENTITY.sub(_entity_value, text)
@@ -295,11 +294,7 @@ def _entity_value(match: re.Match[str]) -> str:
     """What one entity stands for, or the text as written when it stands for nothing here."""
     name = match.group(1)
     if not name.startswith("#"):
-        # As written first: HTML's names are case sensitive, so &Aacute; is a capital A-acute
-        # and &aacute; a small one. Lower case second, for the legacy all-caps forms (&AMP;).
-        known = _ENTITIES.get(name)
-        if known is None:
-            known = _ENTITIES.get(name.lower())
+        known = html_entity(name)
         return match.group(0) if known is None else known
     hexadecimal = name[:2].lower() == "#x"
     try:
