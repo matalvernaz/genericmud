@@ -134,6 +134,31 @@ def test_an_entity_it_does_not_know_is_left_as_it_stands():
     assert _read(parser, "a &fnord; b") == ["a &fnord; b"]
 
 
+def test_a_named_entity_outside_the_html_basics_is_the_letter_it_stands_for():
+    # Pueblo means HTML, so a world escapes what it sends: a character called Cîwen arrives as
+    # "C&icirc;wen". MUSHclient decodes the whole HTML set and shows the name; knowing only the
+    # six basics left the rest as the text it was written as, which a screen reader spells out
+    # ("C ampersand i-c-i-r-c semicolon wen"). Reported by Jake, from Penultimate's finger lines.
+    parser = PuebloParser()
+    parser.feed(START)
+    assert _read(parser, "You page C&icirc;wen: hi") == ["You page Cîwen: hi"]
+    assert _read(parser, "&eacute;&iuml;&ntilde;&copy;") == ["éïñ©"]
+    # A name no HTML table holds is still the world's own word, and so is a pack's variable.
+    assert _read(parser, "&bogus; &target;") == ["&bogus; &target;"]
+    # The two departures that are deliberate: a no-break space is a plain one, and &apos; kept.
+    assert _read(parser, "a&nbsp;b &apos;quoted&apos;") == ["a b 'quoted'"]
+
+
+def test_an_entity_name_keeps_its_capitals():
+    # HTML's names are case sensitive: &Aacute; is a capital A-acute and &aacute; a small one.
+    # Lowering the name first, as this did, would lower-case every accented capital in a name.
+    parser = PuebloParser()
+    parser.feed(START)
+    assert _read(parser, "&Aacute;rst &aacute;rst") == ["Árst árst"]
+    # The legacy all-caps forms HTML 5 allows still read, through the lower-case fallback.
+    assert _read(parser, "&AMP; &LT;") == ["& <"]
+
+
 def test_a_script_is_not_read_aloud():
     parser = PuebloParser()
     parser.feed(START)

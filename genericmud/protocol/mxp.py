@@ -49,6 +49,7 @@ from dataclasses import dataclass, field, replace
 from urllib.parse import urlparse
 
 from genericmud.model.buffer import Link
+from genericmud.protocol.entities import HTML_ENTITIES
 from genericmud.protocol.marks import (
     IMAGE_MARK,
     LINK_MARK_COUNT,
@@ -119,11 +120,11 @@ _KNOWN_TAGS = _OPEN_TAGS | frozenset(
 # sends, a sound is a sound, and VERSION and SUPPORT are the handshake.
 _LIMITED_BLOCKED = frozenset({"user", "password", "var", "image", "img"})
 
-# The named entities MXP inherits from HTML. Anything else is left alone unless the MUD
-# defined it, and inventing a value would be worse than showing it.
-_ENTITIES = {
-    "lt": "<", "gt": ">", "amp": "&", "quot": '"', "apos": "'", "nbsp": " ",
-}
+# The named entities MXP inherits from HTML, which is the whole HTML 4 set: a MUD that writes a
+# name as "C&icirc;wen" means the letter, and a screen reader would spell the entity out. Anything
+# the table does not hold is left alone unless the MUD defined it, because inventing a value
+# would be worse than showing it.
+_ENTITIES = HTML_ENTITIES
 
 # How many commands a <SEND> menu may offer. A MUD could otherwise hand a player a list
 # nobody could read out, and each entry is another line in a dialog.
@@ -404,8 +405,12 @@ class MxpParser:
             return chr(code) if _printable_code_point(code) else ""
         # The HTML names first and always: a MUD redefining &lt; could otherwise write a
         # "<" into text that was already read for tags, which is how escaped markup is
-        # meant to stay escaped.
-        known = _ENTITIES.get(name.lower())
+        # meant to stay escaped. HTML's own names are case sensitive -- &Aacute; is a capital
+        # A-acute and &aacute; a small one -- so the name as written is tried first, and only
+        # then in lower case, which is how the legacy all-caps forms (&AMP;, &LT;) still read.
+        known = _ENTITIES.get(name)
+        if known is None:
+            known = _ENTITIES.get(name.lower())
         if known is not None:
             return known
         # MUD-defined names are case sensitive, as the spec says, and an unknown one stays

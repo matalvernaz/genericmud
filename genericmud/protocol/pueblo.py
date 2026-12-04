@@ -33,6 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from genericmud.model.buffer import Link
+from genericmud.protocol.entities import HTML_ENTITIES
 from genericmud.protocol.marks import (
     LINK_MARK_COUNT,
     has_marks,
@@ -83,7 +84,9 @@ _ENTITY = re.compile(r"&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);")
 # the end of its line rather than being thrown away, which is what a browser would do.
 _LINK = re.compile(r"<a\b([^<>]*)>(.*?)(?=</a\s*>|$)", re.IGNORECASE | re.DOTALL)
 _ATTRIBUTE = re.compile(r"\b([a-zA-Z_:-]+)\s*=\s*(\"([^\"]*)\"|'([^']*)'|([^\s>]+))")
-_ENTITIES = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'", "nbsp": " "}
+# The HTML names a Pueblo world may write, which is the whole HTML 4 set: a world escapes what
+# it sends, so a name arrives as "C&icirc;wen" and a screen reader would spell out the entity.
+_ENTITIES = HTML_ENTITIES
 
 
 @dataclass(frozen=True)
@@ -292,7 +295,12 @@ def _entity_value(match: re.Match[str]) -> str:
     """What one entity stands for, or the text as written when it stands for nothing here."""
     name = match.group(1)
     if not name.startswith("#"):
-        return _ENTITIES.get(name.lower(), match.group(0))
+        # As written first: HTML's names are case sensitive, so &Aacute; is a capital A-acute
+        # and &aacute; a small one. Lower case second, for the legacy all-caps forms (&AMP;).
+        known = _ENTITIES.get(name)
+        if known is None:
+            known = _ENTITIES.get(name.lower())
+        return match.group(0) if known is None else known
     hexadecimal = name[:2].lower() == "#x"
     try:
         code = int(name[2:] if hexadecimal else name[1:], 16 if hexadecimal else 10)

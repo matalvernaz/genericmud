@@ -122,6 +122,28 @@ def test_entities_expand_but_never_become_tags():
     assert out.text == "<not a tag> and & more A"
 
 
+def test_a_named_entity_outside_the_html_basics_is_the_letter_it_stands_for():
+    # MXP inherits HTML's entities, and MUSHclient decodes the whole set: a MUD writing a name as
+    # "C&icirc;wen" means the letter, while knowing only the six basics spelled it out loud.
+    assert _feed("You page C&icirc;wen").text == "You page Cîwen"
+    assert _feed("&eacute;&ntilde;").text == "éñ"
+    # Still left as written: a name no HTML table holds, which may be a MUD's own variable.
+    assert _feed("&bogus;").text == "&bogus;"
+    # And the two departures that are deliberate, as in the Pueblo table.
+    assert _feed("a&nbsp;b &apos;q&apos;").text == "a b 'q'"
+
+
+def test_an_entity_name_keeps_its_capitals():
+    # HTML's names are case sensitive: &Aacute; is a capital A-acute, &aacute; a small one. The
+    # six basics were all lower case, so lowering the name before looking it up was harmless
+    # until the whole table arrived -- and it would have quietly lower-cased every accented
+    # capital in a name.
+    assert _feed("&Aacute;rst").text == "Árst"
+    assert _feed("&aacute;rst").text == "árst"
+    # The legacy all-caps forms HTML 5 allows still read, by the lower-case fallback.
+    assert _feed("&AMP; &LT;").text == "& <"
+
+
 def test_a_locked_mode_sticks_and_a_reset_ends_it():
     parser = MxpParser()
     assert parser.feed(ESC + "[5z<b>one</b>").text == "one"  # lock open: tags parsed
