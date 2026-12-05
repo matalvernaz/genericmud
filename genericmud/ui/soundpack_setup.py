@@ -5,10 +5,12 @@ A set-up pack's world is confirmed in the world dialog before anything connects.
 
 from __future__ import annotations
 
+import traceback
+
 import wx
 
 from genericmud.config.worlds import World, load_worlds
-from genericmud.packs import PackError, detect_entry, entry_problem, setup_pack
+from genericmud.packs import detect_entry, entry_problem, setup_pack
 from genericmud.packs.manifest import CODE_EXEC_DIALECTS
 from genericmud.ui.soundpack_browser import VaultBrowserDialog
 from genericmud.ui.world_dialog import WorldDialog
@@ -49,7 +51,13 @@ class SoundpackSetupMixin:
         self.announce("Setting up the soundpack.")
         try:
             result = setup_pack(self._packs, folder, entry=entry)
-        except (PackError, OSError) as error:
+        except Exception as error:  # noqa: BLE001 - a refusal of ANY type must be said, not dropped
+            # As with the pack manager's Install button: the store raises plain ValueErrors
+            # (UnknownDialect) as well as PackError, and an exception that escapes a wx handler
+            # shows nothing at all. The log keeps the trace, the player gets the reason.
+            if self._diag is not None:
+                self._diag.event("setup.failed", source=folder, error=repr(error),
+                                 trace="".join(traceback.format_exception(error)))
             wx.MessageBox(str(error), "Set up failed", wx.OK | wx.ICON_ERROR)
             return
         self._finish_setup(result)
