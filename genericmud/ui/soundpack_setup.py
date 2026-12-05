@@ -10,8 +10,8 @@ import wx
 from genericmud.config.worlds import World, load_worlds
 from genericmud.packs import PackError, detect_entry, entry_problem, setup_pack
 from genericmud.packs.manifest import CODE_EXEC_DIALECTS
+from genericmud.ui.saved_worlds import _CANCELLED
 from genericmud.ui.soundpack_browser import VaultBrowserDialog
-from genericmud.ui.world_dialog import WorldDialog
 
 _PACK_SOUND_SUFFIXES = frozenset({".wav", ".ogg", ".mp3", ".flac"})  # bundled-audio detection
 
@@ -67,110 +67,63 @@ class SoundpackSetupMixin:
             wx.CallAfter(self._finish_setup, result)
 
     def _finish_setup(self, result) -> None:
-        """Create the pack's world and confirm the connection; only open the full form if
-        details are missing. A complete world (from the pack or the known-MUD table) is saved
-        and bound, then the world dialog confirms before connecting -- prefilled, so the common
-        case is a single Enter, but the user is still asked rather than dropped into a session."""
-        world = result.world
-        if world is not None and world.host and world.port and self._pack_bundles_sounds(result):
-            self._packs.enable(result.manifest.id, world.name)
-            self._confirm_and_connect(world, result.manifest)
-            return
-        # No bundled audio (e.g. Cosmic Rage streams its cues and ships sounds as a separate
-        # download), or no connection details: open the dialog so the Sounds folder / host can
-        # be set before connecting -- otherwise it would connect silent.
-        self._finish_setup_via_dialog(result)
+        """Ask about the pack's world in the ordinary world dialog, with the trust box added.
 
-    def _confirm_and_connect(self, world: World, manifest) -> None:
-        """Save the pack's world, then confirm the connection in the world dialog instead of
-        connecting unprompted. A code-executing pack (MUSHclient, e.g. Erion) is offered trust in
-        the same dialog: it stays silent until trusted, so without this it installs and connects
-        but plays nothing. The world is persisted first, so cancelling still leaves it ready under
-        the Connect menu."""
+        New World, Connect and soundpack setup all go through saved_worlds'
+        _show_world_dialog: the same fields, the same "When I press OK" choice, the same
+        announcements, so setting a pack up cannot drift from creating a world by hand. The
+        pack is enabled and trusted from ``on_ok``, which runs before anything is saved or the
+        session opens, so the session the player asks for already has its sounds.
+        """
+        manifest, world = result.manifest, result.world
+        bundle_note = f"The {world.name if world else manifest.name} soundpack is installed"
+        if world is None:
+            note = f"{bundle_note}. It doesn't name a MUD: enter the host and port to connect."
+        elif not world.host:
+            note = (
+                f"{bundle_note}, but it doesn't say where its MUD is. Enter the MUD's host and "
+                "port to connect."
+            )
+        elif not self._pack_bundles_sounds(result):
+            # e.g. Cosmic Rage streams its cues and ships its sounds separately.
+            note = (
+                f"{bundle_note}. It ships no sounds of its own: set the Sounds folder to where "
+                "you keep them, then connect."
+            )
+        else:
+            note = f"{bundle_note}, with its own sounds: the Sounds folder can stay blank."
         needs_trust = (
             manifest.dialect in CODE_EXEC_DIALECTS and not self._packs.is_trusted(manifest.id)
         )
-        # Decided before the pack's world is saved over a same-named one.
-        same_server = _saved_on_same_server(world)
-        self._save_world(world)
-        dialog = WorldDialog(
-            self,
+
+        def bind(chosen: World, trusted: bool) -> None:
+            """On the chosen world, before the session opens, so its sounds are there."""
+            self._packs.enable(manifest.id, chosen.name)  # (re)bind to the final name
+            if trusted:
+                self._packs.trust(manifest.id)  # consent to run its scripts, so sounds load
+
+        done = self._show_world_dialog(
+            show_connect=True,
             initial=world,
-            title="Confirm World",
+            title="Finish Setting Up",
+            note=note,
             offer_trust=needs_trust,
-            show_save=False,
-            note=(
-                f"The {world.name} soundpack is installed, with its own sounds: the Sounds "
-                "folder can stay blank. Press Enter to connect."
-            ),
-            credentials=self._credentials,
-            prefill_login=same_server,
+            replacing=world.name if world is not None else None,
+            prefill_login=world is not None and _saved_on_same_server(world),
+            on_ok=bind,
         )
-        try:
-            if dialog.ShowModal() != wx.ID_OK:
-                self.announce(
-                    f"{world.name} is set up. Connect to it any time from the Connect menu."
-                )
-                return
-            if dialog.should_trust():
-                self._packs.trust(manifest.id)  # consent to run its scripts, so its sounds load
-            chosen = dialog.get_world()
-            self._save_world(chosen, replacing=world.name)
-            self.open_session(chosen)
-        finally:
-            dialog.Destroy()
+        if done.outcome == _CANCELLED:
+            # Cancelling isn't a dead-end: the pack is installed and reachable later.
+            self.announce(
+                f"{manifest.name} is set up. Connect to it any time from the Connect menu."
+            )
 
     def _pack_bundles_sounds(self, result) -> bool:
         """True if the installed pack carries its own audio. A pack with none (Cosmic Rage
         streams cues, keeping sounds in a separate download) needs the world's Sounds folder
-        pointed at a local copy first, so it routes through the world-details dialog instead."""
+        pointed at a local copy first, which the dialog's note says."""
         try:
             pack_dir = self._packs.pack_dir(result.manifest.id)
-        except Exception:  # noqa: BLE001 - if we can't tell, fall through to the dialog (safe)
+        except Exception:  # noqa: BLE001 - if we can't tell, say sounds must be pointed at
             return False
         return any(p.suffix.lower() in _PACK_SOUND_SUFFIXES for p in pack_dir.rglob("*"))
-
-    def _finish_setup_via_dialog(self, result) -> None:
-        """Fallback when the pack has no connection details and the MUD isn't in the known-MUD
-        table: open the world form with the name prefilled, explaining what's needed."""
-        note = ""
-        if result.world is not None and not result.world.host:
-            note = (
-                f"The {result.world.name} soundpack is installed, but it doesn't say where its "
-                "MUD is. Enter the MUD's host and port to connect."
-            )
-        elif result.world is not None and result.world.host:
-            note = (
-                f"The {result.world.name} soundpack is installed. It ships no sounds of its "
-                "own: set the Sounds folder to where you keep them, then connect."
-            )
-        needs_trust = (
-            result.manifest.dialect in CODE_EXEC_DIALECTS
-            and not self._packs.is_trusted(result.manifest.id)
-        )
-        connect = WorldDialog(
-            self,
-            initial=result.world,
-            title="Finish World Setup",
-            offer_trust=needs_trust,
-            save_default=True,
-            note=note,
-            credentials=self._credentials,
-            prefill_login=result.world is not None and _saved_on_same_server(result.world),
-        )
-        if connect.ShowModal() == wx.ID_OK:
-            world = connect.get_world()
-            if connect.should_save():
-                self._save_world(world)
-            self._packs.enable(result.manifest.id, world.name)  # (re)bind to final name
-            if connect.should_trust():
-                self._packs.trust(result.manifest.id)
-            self.announce(f"Connecting to {world.name}.")
-            self.open_session(world)
-        else:
-            # Cancelling isn't a dead-end: the pack is installed and reachable later.
-            self.announce(
-                f"{result.world.name if result.world else 'The pack'} is set up. "
-                "Connect to it any time from the Connect menu."
-            )
-        connect.Destroy()

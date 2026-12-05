@@ -862,9 +862,11 @@ the pack as it is.
 Native Lua packs, VIPMud `.set` packs, and MUSHclient `.xml`/`.mcl` packs all
 load. A pack has to be both enabled for the world and trusted before it runs on
 connect — MUSHclient packs contain real code, so genericMud asks before running
-one rather than assuming. Sounds a pack can't find are reported instead of
-failing silently, and a pack that fails to load doesn't take the session with
-it.
+one rather than assuming. Setting a pack up asks about its world in the same
+dialog New World uses, so you can save the world without connecting yet, connect
+without keeping it, or do both; a MUSHclient pack's trust box sits on that
+dialog too. Sounds a pack can't find are reported instead of failing silently,
+and a pack that fails to load doesn't take the session with it.
 
 Soundpacks that come from a git repository (Miriani-Next, Toastush, Erion,
 Chatpack and Atlan's Mystavaria pack) are checked for updates when you connect,
