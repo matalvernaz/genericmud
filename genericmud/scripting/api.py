@@ -74,7 +74,10 @@ class ScriptApi:
         self._engine = engine
         self._source = source
         self._base_dir = base_dir
-        self._sounds_index: dict[str, str] = {}  # basename(lower) -> full path under @sppath
+        self._sounds_index: dict[str, str] = {}  # path relative to @sppath (lower) -> full path
+        # basename (lower) -> every file with it, so a name shared by several folders is refused
+        # rather than guessed: am/1.ogg is not what a pack that asked for combat/1/echo/1.ogg meant.
+        self._sounds_by_name: dict[str, list[str]] = {}
         self._sounds_index_key: str | None = None  # the @sppath the index was built for
         self._real_roots: dict[str, Path] = {}  # allowed sound roots, links followed (_real_root)
         self._sounds_root_for: tuple[object, str | None, str | None] | None = None
@@ -889,24 +892,27 @@ class ScriptApi:
 
         Packs hardcode where their audio lives; this lets the world's Sounds folder point at
         sounds kept elsewhere (e.g. Erion's separate sound repo), regardless of the pack's own
-        path assumptions. The index maps both the case-folded path relative to the folder and
-        the bare basename; the relative form is tried first so ``combat\\hit.wav`` and
-        ``social\\hit.wav`` resolve to their own directories instead of whichever ``hit.wav``
-        the walk met first. Indexed once per folder; a collision keeps the first match, and
-        the walk only runs on a cache miss.
+        path assumptions. The index maps the case-folded path relative to the folder, tried
+        first so ``combat\\hit.wav`` and ``social\\hit.wav`` resolve to their own directories.
+        A bare basename is used only when exactly one file has it: packs number their files
+        (``1.ogg`` sits in over a hundred folders), and a wrong guess plays the wrong sound at
+        the caller's volume where reporting the missing file would have said so. Indexed once
+        per folder; the walk only runs on a cache miss.
         """
         sounds_dir = self._sounds_root()
         if not sounds_dir or not os.path.isdir(sounds_dir):
             return None
         if self._sounds_index_key != sounds_dir:
             index: dict[str, str] = {}
+            by_name: dict[str, list[str]] = {}
             for root, _dirs, files in os.walk(sounds_dir):
                 for name in files:
                     full = os.path.join(root, name)
                     rel = os.path.relpath(full, sounds_dir).replace(os.sep, "/").lower()
                     index.setdefault(rel, full)
-                    index.setdefault(name.lower(), full)
+                    by_name.setdefault(name.lower(), []).append(full)
             self._sounds_index = index
+            self._sounds_by_name = by_name
             self._sounds_index_key = sounds_dir
         # Normalize on both separators: a Windows-authored pack path keeps its backslashes
         # when resolved on Linux, where os.path functions only honour "/".
@@ -925,10 +931,23 @@ class ScriptApi:
         if exact is not None:
             return exact
         leaf = normalized.rsplit("/", 1)[-1]
-        by_name = self._sounds_index.get(leaf)
+        by_name = self._only_one_named(leaf)
         if by_name is not None:
             return by_name
         # A few archived packs contain an accidental doubled extension
         # (``CrossbowFire2.wav.wav``) while their active script requests ``.wav``.
         suffix = Path(leaf).suffix
-        return self._sounds_index.get(leaf + suffix) if suffix else None
+        return self._only_one_named(leaf + suffix) if suffix else None
+
+    def _only_one_named(self, leaf: str) -> str | None:
+        """The one file under @sppath with this name, or None if there are none or several.
+
+        A name alone is a guess, and a wrong guess is worse than no sound: a pack asking for
+        ``combat/1/echo/1.ogg`` (a file it doesn't ship) used to get ``am/1.ogg`` -- an area
+        ambience, at the combat cue's volume. Real packs number their files (``1.ogg`` appears
+        in over a hundred folders), so only a name that is unique can be the file meant; anything
+        ambiguous is reported as missing instead."""
+        matches = self._sounds_by_name.get(leaf)
+        if matches is not None and len(matches) == 1:
+            return matches[0]
+        return None
