@@ -128,7 +128,11 @@ class PackManagerDialog(wx.Dialog):
             self._diag.event("install.start", source=source)
         try:
             manifest = self._store.install(source, replace=True)
-        except (PackError, OSError) as error:
+        except Exception as error:  # noqa: BLE001 - a refusal of ANY type must be said, not dropped
+            # The store refuses a folder that isn't a pack with UnknownDialect, a plain ValueError
+            # it doesn't own. Catching only PackError/OSError let it escape into the wx event
+            # loop, which has nowhere to show it here: the log said install.start and then
+            # nothing, and the player heard nothing either. A wrong folder now says what's wrong.
             if self._diag is not None:
                 self._diag.event("install.failed", source=source, error=repr(error),
                                  trace="".join(traceback.format_exception(error)))
