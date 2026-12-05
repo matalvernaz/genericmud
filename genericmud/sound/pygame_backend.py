@@ -66,6 +66,8 @@ class PygameSoundBackend(SoundBackend):
         self._levels: dict[str, tuple[float, float]] = {}  # category -> (gain, pan) for adjust()
         self._warned: set[str] = set()  # paths already reported, so a missing cue warns once
         self._music_channel: str | None = None  # logical channel the streaming music cue is on
+        self._music_file: str = ""  # so the diagnostic log can name the music it stopped
+        self._files: dict[str, str] = {}  # category -> the file it was last told to play
         self._paused: set[str] = set()  # logical channels held by pause()
 
     def play(
@@ -76,6 +78,11 @@ class PygameSoundBackend(SoundBackend):
         if sound is None:  # missing/undecodable file: skip the cue, don't crash the line
             self._trace(file, "SKIP", gain=gain)
             return
+        # A cue still playing on this channel is what a new one here stops; one that already
+        # played out stops nothing, and the log must not claim it did.
+        replaced = self._files.get(channel, "")
+        playing = self._channels.get(channel)
+        replaced_playing = bool(replaced) and playing is not None and self._is_busy(playing)
         self._paused.discard(channel)
         try:
             mixer_channel = self._channel(channel, loop)
@@ -92,12 +99,17 @@ class PygameSoundBackend(SoundBackend):
         except Exception as exc:  # noqa: BLE001 - a mixer fault must not crash the line; record it
             self._trace(file, "EXC", exc=f"{type(exc).__name__}: {exc}")
             return
+        self._files[channel] = file
+        if replaced_playing:
+            self._trace_stop(replaced, channel)
         self._trace(file, "OK", gain=gain)
 
     def music(
         self, file: str, channel: str, gain: float, times: int = -1,
         timing: CueTiming | None = None,
     ) -> None:
+        replaced, replaced_channel = self._music_file, self._music_channel
+        replaced_playing = bool(replaced) and self._is_busy(self._mixer.music)
         try:
             self._mixer.music.load(file)
             self._mixer.music.set_volume(_clamp(gain))
@@ -115,11 +127,18 @@ class PygameSoundBackend(SoundBackend):
             self._trace(file, "SKIP", kind="music")
             return
         self._music_channel = channel  # so stop()/flush() on this channel reaches the music stream
+        self._music_file = file
+        if replaced_playing:
+            self._trace_stop(replaced, replaced_channel or channel)
         self._trace(file, "OK", kind="music", gain=gain)
 
     def _trace(self, file: str, result: str, **fields: object) -> None:
         if self._diag is not None:
             self._diag.event("backend.play", file=file, result=result, **fields)
+
+    def _trace_stop(self, file: str, channel: str) -> None:
+        if self._diag is not None:
+            self._diag.event("backend.stop", file=file, channel=channel)
 
     def _warn(self, file: str) -> None:
         """Report a cue we couldn't play, once per path (a flood would fire every line)."""
@@ -135,11 +154,17 @@ class PygameSoundBackend(SoundBackend):
         # music() always drives the single global stream but may be logically filed under a
         # channel other than "music"; stop it when either name is asked for, or it plays forever.
         if channel == MUSIC_CATEGORY or channel == self._music_channel:
+            if self._music_file and self._is_busy(self._mixer.music):
+                self._trace_stop(self._music_file, self._music_channel or channel)
+            self._music_file = ""
             self._mixer.music.stop()
             if channel == self._music_channel:
                 self._music_channel = None
+        file = self._files.pop(channel, "")
         existing = self._channels.get(channel)
         if existing is not None:
+            if file and self._is_busy(existing):
+                self._trace_stop(file, channel)
             existing.stop()
 
     def pause(self, channel: str) -> None:
@@ -187,9 +212,15 @@ class PygameSoundBackend(SoundBackend):
         duration = _milliseconds(seconds)
         try:
             if channel == MUSIC_CATEGORY or channel == self._music_channel:
+                if self._music_file and self._is_busy(self._mixer.music):
+                    self._trace_stop(self._music_file, self._music_channel or channel)
+                self._music_file = ""
                 self._mixer.music.fadeout(duration)
             existing = self._channels.get(channel)
             if existing is not None:
+                file = self._files.pop(channel, "")
+                if file and self._is_busy(existing):
+                    self._trace_stop(file, channel)
                 existing.fadeout(duration)
         except Exception:  # noqa: BLE001 - a mixer fault must not crash the caller
             self.stop(channel)
@@ -308,6 +339,7 @@ class PygameSoundBackend(SoundBackend):
         self._indices.pop(category, None)
         self._loops.pop(category, None)
         self._levels.pop(category, None)
+        self._files.pop(category, None)
 
     @staticmethod
     def _is_busy(channel: object) -> bool:

@@ -215,6 +215,66 @@ def test_diag_traces_backend_play_results():
     assert skip_diag.fields("backend.play")["result"] == "SKIP"
 
 
+def test_diag_traces_a_stop_with_the_file_and_channel_it_stopped():
+    diag = RecordingDiag()
+    backend = PygameSoundBackend(_FakeMixer(), diag=diag)
+    backend.play("/abs/rain.wav", "ambient", 1.0, 0.0, True)
+    backend.stop("ambient")
+    assert diag.fields("backend.stop") == {"file": "/abs/rain.wav", "channel": "ambient"}
+
+
+def test_diag_traces_the_cue_a_new_play_on_the_same_channel_replaces():
+    diag = RecordingDiag()
+    backend = PygameSoundBackend(_FakeMixer(), diag=diag)
+    backend.play("/abs/rain.wav", "ambient", 1.0, 0.0, True)
+    backend.play("/abs/wind.wav", "ambient", 1.0, 0.0, True)
+    [stop] = [fields for stage, fields in diag.events if stage == "backend.stop"]
+    assert stop == {"file": "/abs/rain.wav", "channel": "ambient"}
+
+
+def test_diag_stays_quiet_for_a_sound_that_already_finished():
+    # A one-shot that played out ended by itself; stopping its channel stops nothing.
+    mixer = _FakeMixer()
+    diag = RecordingDiag()
+    backend = PygameSoundBackend(mixer, diag=diag)
+    backend.play("/abs/hit.wav", "sound", 1.0, 0.0, False)
+    [channel] = mixer._channels.values()
+    channel.busy = False  # the one-shot played out; pygame's channel went idle
+    backend.stop("sound")
+    assert "backend.stop" not in diag.stages()
+
+
+def test_diag_stays_quiet_when_the_replaced_cue_had_already_finished():
+    mixer = _FakeMixer()
+    diag = RecordingDiag()
+    backend = PygameSoundBackend(mixer, diag=diag)
+    backend.play("/abs/hit.wav", "sound", 1.0, 0.0, False)
+    [channel] = mixer._channels.values()
+    channel.busy = False
+    backend.play("/abs/hit2.wav", "sound", 1.0, 0.0, False)
+    assert "backend.stop" not in diag.stages()
+
+
+def test_diag_traces_a_fade_out_once_as_the_stop_it_is():
+    # pygame fades the cue and then leaves it to end; record the stop where it starts, and
+    # don't record the same cue again when its channel is stopped afterwards.
+    diag = RecordingDiag()
+    backend = PygameSoundBackend(_FakeMixer(), diag=diag)
+    backend.play("/abs/rain.wav", "ambient", 1.0, 0.0, True)
+    backend.fade_away("ambient", 1.5)
+    backend.stop("ambient")
+    [stop] = [fields for stage, fields in diag.events if stage == "backend.stop"]
+    assert stop == {"file": "/abs/rain.wav", "channel": "ambient"}
+
+
+def test_diag_traces_a_music_stop():
+    diag = RecordingDiag()
+    backend = PygameSoundBackend(_FakeMixer(), diag=diag)
+    backend.music("/abs/theme.ogg", "music", 1.0)
+    backend.stop("music")
+    assert diag.fields("backend.stop") == {"file": "/abs/theme.ogg", "channel": "music"}
+
+
 def test_diag_traces_backend_play_exc_on_mixer_fault():
     # A mixer that decodes fine but faults on channel play -> EXC, and the line doesn't crash.
     class _DeadChannel:

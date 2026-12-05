@@ -8,9 +8,12 @@ inert, a backend that fell back to the no-op poster, a gain computed to zero) le
 trace at all.
 
 This logs one line per stage of the chain — backend selection, pack load + trigger
-counts, trigger fire, path resolve, effective gain, backend play — to a file under the
-config logs dir. A healthy cue logs ``trigger.fire -> play.entry -> play.resolve ->
-sink.gain -> backend.play``; diagnosis is reading back where the chain stops.
+counts, trigger fire, path resolve, effective gain, backend play, backend stop — to a
+file under the config logs dir. A healthy cue logs ``trigger.fire -> play.entry ->
+play.resolve -> sink.gain -> backend.play``, and ``backend.stop`` when the cue is
+released (stopped, replaced on its channel, or ended by a fade); diagnosis is reading
+back where the chain stops, and absence of a stop is how a cue that never ends shows
+itself.
 
 Modeled on :class:`~genericmud.session.log.SessionLogger`: append, flush per write so a
 crash (e.g. a pygame mixer fault mid-init) keeps everything before it. Always-on and
