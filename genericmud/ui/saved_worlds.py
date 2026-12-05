@@ -6,6 +6,7 @@ exporting and importing.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -76,23 +77,47 @@ class SavedWorldsMixin:
     def _on_new_world(self, _event: wx.CommandEvent) -> None:
         self._show_world_dialog(show_connect=True)
 
-    def _show_world_dialog(self, *, show_connect: bool = False) -> _WorldDialogDone:
-        """Show the New World dialog and do what it was told: save, connect, or both."""
+    def _show_world_dialog(
+        self,
+        *,
+        show_connect: bool = False,
+        initial: World | None = None,
+        title: str = "New World",
+        note: str = "",
+        offer_trust: bool = False,
+        replacing: str | None = None,
+        prefill_login: bool = True,
+        on_ok: Callable[[World, bool], None] | None = None,
+    ) -> _WorldDialogDone:
+        """Show the world dialog and do what it was told: save, connect, or both.
+
+        The one place that builds it and the one place that acts on the answer, so soundpack
+        setup cannot drift from New World: it passes its pack's world, a note and the trust box,
+        and gets the same fields, the same "When I press OK" choice and the same announcements.
+        ``on_ok(world, trusted)`` runs after OK and before anything is saved or connected, which
+        is where a caller that owns a soundpack enables and trusts it in time for the session.
+        """
         dialog = WorldDialog(
             self,
-            title="New World",
+            title=title,
+            initial=initial,
+            note=note,
+            offer_trust=offer_trust,
             save_default=True,
             show_save=True,
             show_connect=show_connect,
+            prefill_login=prefill_login,
             credentials=self._credentials,
         )
         try:
             if dialog.ShowModal() != wx.ID_OK:
                 return _WorldDialogDone(_CANCELLED)
             world = dialog.get_world()
+            if on_ok is not None:
+                on_ok(world, dialog.should_trust())
             saved = True
             if dialog.should_save():
-                saved = self._save_world(world)
+                saved = self._save_world(world, replacing=replacing)
             if not dialog.should_connect():
                 if saved:
                     self.announce(
