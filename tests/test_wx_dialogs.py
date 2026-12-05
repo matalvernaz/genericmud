@@ -2054,7 +2054,7 @@ def test_installing_a_pack_with_its_own_sounds_says_the_folder_can_stay_blank(
     import asyncio
     from types import SimpleNamespace
 
-    from genericmud.ui import main_window, soundpack_setup
+    from genericmud.ui import main_window, saved_worlds
     from tests.helpers import RecordingBackend
 
     monkeypatch.setenv("HOME", str(tmp_path))  # the frame reads and writes its config
@@ -2076,10 +2076,15 @@ def test_installing_a_pack_with_its_own_sounds_says_the_folder_can_stay_blank(
     loop = asyncio.new_event_loop()
     main = main_window.GenericMudFrame(loop, {})
     try:
-        monkeypatch.setattr(soundpack_setup, "WorldDialog", _Dialog)
-        pack = SimpleNamespace(id="sc", dialect="vipmud")
-        main._confirm_and_connect(World("Star Conquest", "squidsoft.net", 7777), pack)
-        assert shown[0]["title"] == "Confirm World"
+        # The pack's sounds are found already; the note explains why the folder can stay blank.
+        monkeypatch.setattr(saved_worlds, "WorldDialog", _Dialog)
+        monkeypatch.setattr(main, "_pack_bundles_sounds", lambda _result: True)
+        pack = SimpleNamespace(id="sc", name="Star Conquest", dialect="vipmud")
+        main._finish_setup(
+            SimpleNamespace(manifest=pack, world=World("Star Conquest", "squidsoft.net", 7777))
+        )
+        assert shown[0]["title"] == "Finish Setting Up"
+        assert shown[0]["show_connect"] is True  # the same choice New World offers
         assert "Star Conquest soundpack is installed, with its own sounds" in shown[0]["note"]
         assert "can stay blank" in shown[0]["note"]
     finally:
