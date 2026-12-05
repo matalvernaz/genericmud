@@ -315,6 +315,57 @@ def test_the_bus_drives_it_like_any_backend():
     assert fake.streams == {}
 
 
+def test_a_stop_is_traced_with_the_file_and_channel_it_stopped():
+    diag = RecordingDiag()
+    bus = SoundBus(BassSoundBackend(_FakeBass(), diag=diag))
+    bus.play("/sounds/rain.ogg", "ambient", loop=True)
+    bus.stop("ambient")
+    assert diag.fields("backend.stop") == {"file": "/sounds/rain.ogg", "channel": "ambient"}
+
+
+def test_the_cue_a_new_play_on_the_same_channel_replaces_is_traced_as_stopped():
+    diag = RecordingDiag()
+    bus = SoundBus(BassSoundBackend(_FakeBass(), diag=diag))
+    bus.play("/sounds/rain.ogg", "ambient", loop=True)
+    bus.play("/sounds/wind.ogg", "ambient", loop=True)
+    [stop] = [fields for stage, fields in diag.events if stage == "backend.stop"]
+    assert stop == {"file": "/sounds/rain.ogg", "channel": "ambient"}
+
+
+def test_a_cue_that_played_out_is_not_traced_as_stopped():
+    # BASS freed the one-shot itself; stopping its channel stops nothing.
+    diag = RecordingDiag()
+    fake = _FakeBass()
+    backend = BassSoundBackend(fake, diag=diag)
+    backend.play("/sounds/hit.ogg", "combat", 1.0, 0.0, False)
+    [stream] = fake.streams
+    fake.BASS_StreamFree(stream)
+    backend.stop("combat")
+    assert "backend.stop" not in diag.stages()
+
+
+def test_a_music_stop_is_traced_under_the_channel_it_was_asked_for():
+    # "music" still reaches music filed under another logical channel; the log names that one.
+    diag = RecordingDiag()
+    backend = BassSoundBackend(_FakeBass(), diag=diag)
+    backend.music("/sounds/theme.ogg", "background", 0.5)
+    backend.stop("music")
+    assert diag.fields("backend.stop") == {"file": "/sounds/theme.ogg", "channel": "background"}
+
+
+def test_the_panic_keys_stop_all_traces_each_cue_it_stops():
+    diag = RecordingDiag()
+    bus = SoundBus(BassSoundBackend(_FakeBass(), diag=diag))
+    bus.play("/sounds/rain.ogg", "ambient", loop=True)
+    bus.play("/sounds/theme.ogg", "music", loop=True)
+    bus.flush()
+    stopped = [fields for stage, fields in diag.events if stage == "backend.stop"]
+    assert stopped == [
+        {"file": "/sounds/rain.ogg", "channel": "ambient"},
+        {"file": "/sounds/theme.ogg", "channel": "music"},
+    ]
+
+
 def test_without_bass_the_session_falls_back_to_pygame(monkeypatch):
     def unavailable(folders=None):
         raise bass_library.BassUnavailable("no libbass.so found (nowhere to look)")
