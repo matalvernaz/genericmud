@@ -88,6 +88,7 @@ class _Cue:
     stream: int
     gain: float
     pan: float
+    file: str = ""  # kept so the diagnostic log can name what a stop actually stopped
     fade_in: float = 0.0  # seconds, each time round
     end: int = 0  # byte position it ends at each time round
     fading_away: bool = False
@@ -133,7 +134,7 @@ class BassSoundBackend(SoundBackend):
         self, file: str, channel: str, gain: float, pan: float, loop: bool,
         times: int, timing: CueTiming | None, output: AudioOutput | None = None,
     ) -> None:
-        self._free(self._cues.pop(channel, None))
+        self._free(self._cues.pop(channel, None), channel)
         repeats = 1 if loop else max(1, times)
         cue = self._open(file, gain, pan, loop=loop, repeats=repeats, timing=timing, output=output)
         if cue is None:
@@ -143,7 +144,7 @@ class BassSoundBackend(SoundBackend):
         started = self._start(file, cue, gain=gain)
         if output is not None and not started:
             code = self._bass.BASS_ErrorGetCode()
-            self._free(self._cues.pop(channel, None))
+            self._free(self._cues.pop(channel, None), channel)
             raise AudioRouteUnavailable(
                 f"Cannot play on audio output {output.name} (BASS error {code})"
             )
@@ -152,7 +153,7 @@ class BassSoundBackend(SoundBackend):
         self, file: str, channel: str, gain: float, times: int = -1,
         timing: CueTiming | None = None,
     ) -> None:
-        self._free(self._music)
+        self._free(self._music, self._music_channel or "")
         self._music = None
         loop = times < 0  # -1 loops until stopped (soundpacks' background music)
         repeats = 1 if loop else max(1, times)
@@ -168,11 +169,11 @@ class BassSoundBackend(SoundBackend):
         # The music may have been asked for under a channel other than "music"; stop it when
         # either name is asked for, or it plays forever.
         if channel == MUSIC_CATEGORY or channel == self._music_channel:
-            self._free(self._music)
+            self._free(self._music, self._music_channel or channel)
             self._music = None
             if channel == self._music_channel:
                 self._music_channel = None
-        self._free(self._cues.pop(channel, None))
+        self._free(self._cues.pop(channel, None), channel)
 
     def fade_away(self, channel: str, seconds: float) -> None:
         """Fade a cue to silence over ``seconds``, or what's left of it if that's less, then
@@ -453,7 +454,7 @@ class BassSoundBackend(SoundBackend):
             self._warn(file)
             return None
         self._forget_finished()
-        cue = _Cue(stream=stream, gain=gain, pan=pan)
+        cue = _Cue(stream=stream, gain=gain, pan=pan, file=file)
 
         def freed(_channel: int) -> None:
             # BASS calls this as it frees the stream: our own BASS_StreamFree, or its own at the
@@ -567,9 +568,13 @@ class BassSoundBackend(SoundBackend):
             self._trace(file, "EXC", error=bass.BASS_ErrorGetCode(), **fields)
             return False
 
-    def _free(self, cue: _Cue | None) -> None:
+    def _free(self, cue: _Cue | None, channel: str = "") -> None:
         """Stop and free a cue's stream, unless BASS has already (its handle is dead then)."""
         if cue is not None and not cue.freed:
+            # The one place a sounding cue is released, so the log's only record of a stop:
+            # a loop that never ends is an absence of this line after its play.
+            if self._diag is not None:
+                self._diag.event("backend.stop", file=cue.file, channel=channel)
             self._bass.BASS_StreamFree(cue.stream)  # its free callback marks the cue freed
 
     def _trace_effect(self, kind: int, result: str, **fields: object) -> None:
