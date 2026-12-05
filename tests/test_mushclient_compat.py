@@ -930,6 +930,34 @@ def test_sppath_fallback_finds_a_sound_the_world_anchored_path_misses(tmp_path):
     assert sink.played[0]["file"] == str(real_sound)
 
 
+def test_a_missing_sound_is_not_replaced_by_a_same_named_file_elsewhere(tmp_path):
+    # Clok asks for combat/1/echo/1.ogg, which its bundle doesn't ship. Packs number their files,
+    # so 1.ogg exists in over a hundred folders and the first one met was am/1.ogg -- an area
+    # ambience, played at the combat cue's volume. A name shared by several files is now missing.
+    (tmp_path / "am").mkdir()
+    (tmp_path / "am" / "1.ogg").write_bytes(b"OggS")
+    echo3 = tmp_path / "combat" / "1" / "echo3"
+    echo3.mkdir(parents=True)
+    (echo3 / "1.ogg").write_bytes(b"OggS")
+    engine = AutomationEngine(RecordingSink())
+    engine.set_var("sppath", str(tmp_path))
+    api = ScriptApi(engine, source="m", base_dir=str(tmp_path))
+    asked = tmp_path / "combat" / "1" / "echo" / "1.ogg"
+    assert api._find_in_sounds_dir(str(asked)) is None
+
+
+def test_a_sound_only_one_file_is_named_for_still_resolves(tmp_path):
+    # The fallback's real job: a flat Sounds folder kept elsewhere still answers for a name that
+    # can only mean one file.
+    (tmp_path / "elsewhere").mkdir()
+    only = tmp_path / "elsewhere" / "boom.wav"
+    only.write_bytes(b"RIFF")
+    engine = AutomationEngine(RecordingSink())
+    engine.set_var("sppath", str(tmp_path))
+    api = ScriptApi(engine, source="m", base_dir=str(tmp_path))
+    assert api._find_in_sounds_dir(str(tmp_path / "sounds" / "boom.wav")) == str(only)
+
+
 @pytest.mark.skipif(not os.path.exists(ERION), reason="erion plugin not present")
 def test_real_erion_plugin_end_to_end():
     sink = RecordingSink()
