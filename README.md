@@ -761,6 +761,11 @@ value saved by a script (`${script:target}`), and live data sent by the MUD, suc
 as MSDP `${mud:HEALTH}` or GMCP `${mud:Char.Vitals.hp}`. If a value isn't
 available, none of that sequence is sent and genericMud speaks the problem once.
 
+A rule that sends to a script understands `${1}` and `%1` too, but there they are
+values: the captured text arrives through the script's `wildcards` table, so a
+MUD line can never be read as code. A literal `%1` in script text therefore can't
+be written, which is also true in MUSHclient.
+
 The speech fields understand the same variables, so a hotkey whose speech is
 `${mud:Char.Vitals.hp} health` reads your health out when you press it, with no
 commands at all. A value the MUD hasn't sent yet is spoken as "no value for"

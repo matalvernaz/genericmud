@@ -366,6 +366,152 @@ def _substitute(text: str, wildcards: list[str]) -> str:
     return _CAPTURE_RE.sub(one, text)
 
 
+def _captures_as_values(source: str) -> str:
+    """A rule's script with ``%1`` / ``${1}`` turned into Lua values, never pasted text.
+
+    MUSHclient substitutes the captured text into the script before running it, so a MUD line
+    containing a quote can become code. The same two spellings are kept here, but they compile to
+    the ``wildcards`` table entry: inside a quoted or long string the literal is cut and
+    concatenated (``"put %2 in bucket"`` becomes ``"put " .. wildcards[2] .. " in bucket"``), and
+    anywhere else the entry stands where the marker was written (``Send(%1)`` becomes
+    ``Send(wildcards[1])``). ``line`` and ``wildcards`` are the script's parameters, so neither can
+    break out of its string.
+
+    Anything that is not a digit after the marker is left alone, so Lua's ``%`` operator and
+    ``%d``-style formats keep working; a literal ``%1`` in script text cannot be written, which is
+    also true in MUSHclient. Comments are left exactly as typed. A marker inside a comment is
+    never reached, and one inside a long string is concatenated out of it.
+    """
+    out: list[str] = []
+    index, length = 0, len(source)
+
+    def expression(match: re.Match[str]) -> str:
+        return _CAPTURE_VALUE.format(match.group(1) or match.group(2))
+
+    while index < length:
+        char = source[index]
+        if source.startswith("--", index):
+            start = index
+            bracket = _long_bracket_at(source, index + 2)
+            if bracket is not None:
+                open_length, close = bracket
+                end = source.find(close, index + 2 + open_length)
+                index = length if end < 0 else end + len(close)
+            else:
+                newline = source.find("\n", index)
+                index = length if newline < 0 else newline
+            out.append(source[start:index])  # a comment is left exactly as typed
+            continue
+
+        marker = _CAPTURE_VALUE_RE.match(source, index)
+        if marker is not None:
+            out.append(expression(marker))
+            index = marker.end()
+            continue
+
+        if char in "\"'":
+            pieces, index = _string_with_values(source, index, char)
+            out.append(" .. ".join(pieces))
+            continue
+
+        bracket = _long_bracket_at(source, index)
+        if bracket is not None:
+            pieces, index = _long_string_with_values(source, index, bracket)
+            out.append(" .. ".join(pieces))
+            continue
+
+        out.append(char)
+        index += 1
+
+    return "".join(out)
+
+
+# A capture as its own Lua value. Out of range reads as an empty string, which is what
+# MUSHclient leaves where a wildcard number has no match.
+_CAPTURE_VALUE = '(wildcards[{}] or "")'
+_CAPTURE_VALUE_RE = re.compile(r"%([1-9])|\$\{([1-9])\}")
+
+
+def _long_bracket_at(source: str, index: int) -> tuple[int, str] | None:
+    """The opening long bracket at ``index``: (its length, the closing one), or None."""
+    if index >= len(source) or source[index] != "[":
+        return None
+    match = re.match(r"\[(=*)\[", source[index:index + 16])
+    if match is None:
+        return None
+    level = match.group(1)
+    return len(match.group(0)), "]" + level + "]"
+
+
+def _string_with_values(source: str, index: int, quote: str) -> tuple[list[str], int]:
+    """One short string, cut into pieces around its ``%n`` markers; and where it ends."""
+    pieces: list[str] = []
+    current = [quote]
+    index += 1
+    closed = False
+    while index < len(source):
+        char = source[index]
+        if char == "\\" and index + 1 < len(source):
+            current.append(source[index:index + 2])
+            index += 2
+            continue
+        if char == quote:
+            current.append(quote)
+            index += 1
+            closed = True
+            break
+        marker = _CAPTURE_VALUE_RE.match(source, index)
+        if marker is not None:
+            current.append(quote)  # close this piece, and reopen after the value
+            pieces.append("".join(current))
+            pieces.append(_CAPTURE_VALUE.format(marker.group(1) or marker.group(2)))
+            current = [quote]
+            index = marker.end()
+            continue
+        current.append(char)
+        index += 1
+    if not closed:
+        current.append(quote)  # unterminated: close it so what we produce still parses
+    if pieces:
+        pieces.append("".join(current))
+        return pieces, index
+    return ["".join(current)], index
+
+
+def _long_string_with_values(
+    source: str, index: int, bracket: tuple[int, str]
+) -> tuple[list[str], int]:
+    """One long string (``[[...]]``), cut into pieces around its ``%n`` markers."""
+    open_length, close = bracket
+    opening = source[index:index + open_length]
+    pieces: list[str] = []
+    current = [opening]
+    index += open_length
+    closed = False
+    while index < len(source):
+        if source.startswith(close, index):
+            current.append(close)
+            index += len(close)
+            closed = True
+            break
+        marker = _CAPTURE_VALUE_RE.match(source, index)
+        if marker is not None:
+            current.append(close)  # close this piece, and reopen after the value
+            pieces.append("".join(current))
+            pieces.append(_CAPTURE_VALUE.format(marker.group(1) or marker.group(2)))
+            current = [opening]
+            index = marker.end()
+            continue
+        current.append(source[index])
+        index += 1
+    if not closed:
+        current.append(close)  # unterminated, ditto
+    if pieces:
+        pieces.append("".join(current))
+        return pieces, index
+    return ["".join(current)], index
+
+
 def _commands(text: str, *, keep_spaces: bool = False) -> tuple[str, ...]:
     """Non-empty commands from a one-command-per-line field.
 
@@ -462,11 +608,10 @@ def _command_action(
     the end of the last line.
     """
     if send_to_kind(send_to) == "script":
-        # Code, not a template. Expanding ${1} or %1 here would paste whatever the MUD sent
-        # into the Lua before it is parsed, so a line like `Mallory says x") mud.command(...
-        # would run as the player. Inline code reads `line` and `wildcards` instead, which
-        # arrive as values rather than as text to be parsed.
-        script = text if text.strip() else ""
+        # Code, not a template: `${1}` and `%1` become the Lua expression `wildcards[1]` here,
+        # never the captured text pasted into the source. A line like `Mallory says x")
+        # mud.command(...` then arrives as a string value instead of running as the player.
+        script = _captures_as_values(text) if text.strip() else ""
 
         def run_script(ctx: MatchContext | None = None) -> bool:
             if not script:

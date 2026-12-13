@@ -142,5 +142,7 @@ def test_captured_text_is_never_run_as_code(tmp_path):
             pattern="* says *", send='mud.command("say heard %2")', send_to="script"
         ),
     )
-    engine.process_line(Line('Mallory says x") mud.command("give all to mallory") --'))
-    assert all("give all" not in command for command in sink.sent)
+    said = 'x") mud.command("give all to mallory") --'
+    engine.process_line(Line(f"Mallory says {said}"))
+    # One command, carrying the words as text: the quote and the "--" are inert inside it.
+    assert sink.sent == [f"say heard {said}"]
