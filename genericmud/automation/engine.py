@@ -866,23 +866,36 @@ class AutomationEngine:
             return found
         return None
 
-    def set_enabled(self, name: str, enabled: bool) -> bool:
+    def set_enabled(self, name: str, enabled: bool, *, kind: str = "") -> bool:
         """Turn a named trigger, alias or key on or off; True if one had that name.
 
         MUSHclient's EnableTrigger/EnableAlias/EnableKey, which act by name because a script has
         no other handle on a rule the player made. A rule without a name can only be switched
         from the manager, which is what makes naming one worth doing.
+
+        ``kind`` limits it to one list, as each MUSHclient call does: a trigger and an alias can
+        share a name, and EnableTrigger must not switch both. Empty means every kind.
         """
         if not name:
             return False
+
+        def wanted(which: str) -> bool:
+            return not kind or kind == which
+
         found = False
         # Hotkeys are not in this sweep: a binding has no name to be switched by, and
         # iterating the effective dict would hand ``rule.name`` a plain string.
-        for rule in [*self._triggers, *self._aliases]:
-            if rule.name == name:
-                rule.enabled = enabled
-                found = True
-        if self.set_timer_enabled(name, enabled):
+        if wanted("trigger"):
+            for rule in self._triggers:
+                if rule.name == name:
+                    rule.enabled = enabled
+                    found = True
+        if wanted("alias"):
+            for rule in self._aliases:
+                if rule.name == name:
+                    rule.enabled = enabled
+                    found = True
+        if wanted("timer") and self.set_timer_enabled(name, enabled):
             found = True
         return found
 

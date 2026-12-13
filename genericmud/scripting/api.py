@@ -602,9 +602,13 @@ class ScriptApi:
         """
         return self._engine.set_group_enabled(str(group), bool(enabled), kind=kind)
 
-    def set_enabled(self, name: str, enabled: bool = True) -> bool:
-        """Turn a named rule on or off, as MUSHclient's EnableTrigger/EnableAlias do."""
-        return self._engine.set_enabled(str(name), bool(enabled))
+    def set_enabled(self, name: str, enabled: bool = True, *, kind: str = "") -> bool:
+        """Turn a named rule on or off, as MUSHclient's EnableTrigger/EnableAlias do.
+
+        ``kind`` limits it to one list ("trigger", "alias", "timer"), as those calls do: a
+        trigger and an alias can share a name. Empty means every kind.
+        """
+        return self._engine.set_enabled(str(name), bool(enabled), kind=kind)
 
     def remove_trigger(self, name: str) -> None:
         """Drop a previously-registered trigger by name (dynamic MUSHclient triggers)."""
