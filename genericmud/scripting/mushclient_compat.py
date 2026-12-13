@@ -473,6 +473,9 @@ _PLUGIN_SEQUENCE = 5000  # MUSHclient's default plugin sequence
 # World file event handlers genericMud runs (on_world_<event>). MUSHclient's get_focus and
 # lose_focus, for the window, have no equivalent here yet.
 _WORLD_EVENTS = ("open", "connect", "disconnect", "close", "get_focus", "lose_focus")
+# The pseudo-plugin the world's own script runs as. A group switch called from it also reaches
+# the player's own rules, which is where MUSHclient keeps a world's triggers and aliases.
+_WORLD_PLUGIN = "world"
 _PLUGIN_DATE = re.compile(r"^(\d+)-(\d+)-(\d+)(?:\s+(\d+)(?::(\d+))?(?::(\d+))?)?$")
 
 
@@ -613,7 +616,7 @@ class MushclientPack:
         self._world_events: dict[str, str] = {}
         self._world_object = None  # what GetWorld answers for this world (see _get_world)
         self._exposed: dict[str, dict] = {}  # ppi: plugin id -> {exposed name -> Lua fn}
-        self._current_plugin = "world"  # whose script is loading now (for ppi.Expose)
+        self._current_plugin = _WORLD_PLUGIN  # whose script is loading now (for ppi.Expose)
         self._current_document: Path | None = None
         self._loaded_includes: set[Path] = set()  # resolved paths, so each file loads once
         self._include_errors: list[tuple[str, str]] = []  # plugins that failed to load (name, why)
@@ -2676,10 +2679,14 @@ class MushclientPack:
         ]
 
     def _enable_timer_group(self, group: object = "", enabled: object = True, *_args) -> int:
+        flag = _lua_flag(enabled)
         timers = self._timers_in_group(group)
         for key, state in timers:
-            self._set_timer_enabled(key, state, _lua_flag(enabled))
-        return len(timers)
+            self._set_timer_enabled(key, state, flag)
+        count = len(timers)
+        if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:  # the world's own too
+            count += self._api.set_group_enabled(str(group or ""), flag, kind="timer")
+        return count
 
     def _delete_timer_group(self, group: object = "", *_args: object) -> int:
         timers = self._timers_in_group(group)
@@ -3656,11 +3663,24 @@ class MushclientPack:
         return self._enable_rule(ALIAS, name, enabled)
 
     def _enable_rule_group(self, kind: str, group: object, enabled: object) -> int:
-        """Switch a group's rules on or off; how many there were, as MUSHclient answers."""
+        """Switch a group's rules on or off; how many there were, as MUSHclient answers.
+
+        Called from the world's own script, this also reaches the world's own rules -- the ones
+        the player made in the Automation Manager -- because a world script's EnableTriggerGroup
+        is about the world's triggers in MUSHclient too. That is gated on this being the player's
+        scripting space: a soundpack's world-level script is its own script, not the world's, and
+        its group switch stays inside the pack. Called from a plugin it stays inside that plugin,
+        as MUSHclient's per-plugin scoping does.
+        """
+        name = str(group or "")
+        flag = _lua_flag(enabled)
         rules = self._rules_in_group(kind, group)
         for rule in rules:
-            self._set_rule_enabled(rule, _lua_flag(enabled))
-        return len(rules)
+            self._set_rule_enabled(rule, flag)
+        count = len(rules)
+        if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:
+            count += self._api.set_group_enabled(name, flag, kind=kind)
+        return count
 
     def _enable_trigger_group(
         self, group: object = "", enabled: object = True, *_rest: object
