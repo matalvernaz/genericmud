@@ -2647,6 +2647,10 @@ class MushclientPack:
     def _enable_timer(self, name: object = "", enabled: object = True, *_args: object) -> int:
         key, state = self._find_timer(name)
         if state is None:
+            # The world's own timer of that name, as EnableTrigger/EnableAlias reach its rules.
+            if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:
+                if self._api.set_enabled(str(name or ""), _lua_flag(enabled), kind="timer"):
+                    return E_OK
             return E_TIMER_NOT_FOUND
         self._set_timer_enabled(key, state, _lua_flag(enabled))
         return E_OK
@@ -3652,6 +3656,12 @@ class MushclientPack:
     def _enable_rule(self, kind: str, name: object, enabled: object) -> int:
         rule = self._find_rule(kind, name)
         if rule is None:
+            # A rule the player made is not a pack's to see, so the name is looked up in the
+            # world's own rules when this is the world's own script -- the same reach the group
+            # switches have, and the reason EnableTrigger works in a MUSHclient world script.
+            if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:
+                if self._api.set_enabled(str(name or ""), _lua_flag(enabled), kind=kind):
+                    return E_OK
             return self._not_found(kind)
         self._set_rule_enabled(rule, _lua_flag(enabled))
         return E_OK

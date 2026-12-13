@@ -595,6 +595,60 @@ def test_a_world_scripts_enable_timer_group_reaches_the_players_own_timer(tmp_pa
     assert engine.is_rule_enabled("timer", timer_name(timer, 0)) is False
 
 
+def test_a_world_scripts_enable_trigger_reaches_a_named_rule_of_its_own(tmp_path):
+    sink, engine, _api = _world_with_scripts(
+        tmp_path,
+        triggers=[
+            UserTrigger(
+                pattern="flag on the tipup springs up", send="pull", label="fish-flag"
+            )
+        ],
+        aliases=[
+            UserAlias(
+                pattern="fishoff", send='EnableTrigger("fish-flag", 0)', send_to="script"
+            )
+        ],
+    )
+    line = Line("You notice that the flag on the tipup springs up!")
+    engine.process_line(line)
+    assert sink.sent == ["pull"]
+
+    sink.sent.clear()
+    engine.process_input("fishoff")
+    engine.process_line(line)
+    assert sink.sent == []
+
+
+def test_an_enable_trigger_by_name_leaves_an_alias_of_that_name_alone(tmp_path):
+    sink, engine = _world(
+        tmp_path,
+        triggers=[UserTrigger(pattern="backup", send="look", label="same")],
+        aliases=[UserAlias(pattern="sh *", send="shoot ${1}", label="same")],
+    )
+    assert engine.set_enabled("same", False, kind="trigger") is True
+    assert engine.is_rule_enabled("trigger", "same") is False
+    assert engine.is_rule_enabled("alias", "same") is True
+    engine.process_line(Line("Starting database backup."))
+    engine.process_input("sh goblin")
+    assert sink.sent == ["shoot goblin"]  # the alias still works, the trigger did not fire
+
+
+def test_a_world_scripts_enable_timer_by_name_reaches_the_players_own_timer(tmp_path):
+    from genericmud.packs.user_rules import timer_name
+
+    timer = UserTimer(label="buffs", every=60, send="check buffs")
+    _sink, engine, _api = _world_with_scripts(
+        tmp_path,
+        aliases=[
+            UserAlias(pattern="stopbuffs", send='EnableTimer("buffs", 0)', send_to="script")
+        ],
+        timers=[timer],
+    )
+    assert engine.is_rule_enabled("timer", timer_name(timer, 0)) is True
+    engine.process_input("stopbuffs")
+    assert engine.is_rule_enabled("timer", timer_name(timer, 0)) is False
+
+
 def test_a_soundpacks_group_switch_stays_inside_the_pack(tmp_path):
     # Only the world's own scripting space reaches the player's rules. A soundpack's world-level
     # script is the pack's script, and its plugins' calls stay in their plugin, as MUSHclient's do.
@@ -602,7 +656,11 @@ def test_a_soundpacks_group_switch_stays_inside_the_pack(tmp_path):
 
     sink, engine = _world(
         tmp_path,
-        triggers=[UserTrigger(pattern="flag on the tipup springs up", send="pull", group="Fish")],
+        triggers=[
+            UserTrigger(
+                pattern="flag on the tipup springs up", send="pull", label="fish-flag"
+            )
+        ],
     )
     line = Line("You notice that the flag on the tipup springs up!")
 
@@ -614,5 +672,10 @@ def test_a_soundpacks_group_switch_stays_inside_the_pack(tmp_path):
     sink.sent.clear()
     pack._current_plugin = "a-plugin"
     pack._enable_trigger_group("Fish", 0)  # and one of its plugins
+    engine.process_line(line)
+    assert sink.sent == ["pull"]
+
+    sink.sent.clear()
+    pack._enable_trigger("fish-flag", 0)  # by name, from a plugin, reaches nothing of the player's
     engine.process_line(line)
     assert sink.sent == ["pull"]
