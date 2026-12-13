@@ -505,3 +505,114 @@ def test_a_hotkey_off_in_the_file_leaves_the_combo_to_a_pack_that_binds_it(tmp_p
     user_rules.register_rules(api, UserRules(keys=[UserKey(key="f2", send="flee", enabled=False)]))
     engine.press_key("f2")
     assert fired == ["pack"]
+
+# --- a world script's group switches, as MUSHclient's work ---
+
+
+def _world_with_scripts(tmp_path, *, triggers=(), aliases=(), timers=()):
+    """A world whose rules run scripts in its own MUSHclient space, as the app does."""
+    from genericmud.scripting.rule_scripts import RuleScripts
+
+    sink = RecordingSink()
+    engine = AutomationEngine(sink)
+    api = ScriptApi(engine, source=user_rules.SOURCE, base_dir=str(tmp_path))
+    api.scripts = RuleScripts(engine, str(tmp_path))
+    user_rules.register_rules(
+        api,
+        UserRules(
+            triggers=list(triggers), aliases=list(aliases), timers=list(timers)
+        ),
+    )
+    return sink, engine, api
+
+
+def test_a_world_scripts_enable_trigger_group_reaches_the_players_own_rules(tmp_path):
+    # The reported bug: the alias ran, said "Fishing Disabled!", and the Fish trigger kept
+    # firing because EnableTriggerGroup only looked at a soundpack's rules, not the player's.
+    sink, engine, _api = _world_with_scripts(
+        tmp_path,
+        triggers=[UserTrigger(pattern="flag on the tipup springs up", send="pull", group="Fish")],
+        aliases=[
+            UserAlias(pattern="fishon", send='EnableTriggerGroup("Fish", 1)',
+                      send_to="script"),
+            UserAlias(pattern="fishoff", send='EnableTriggerGroup("Fish", 0)',
+                      send_to="script"),
+        ],
+    )
+    engine.process_line(Line("You notice that the flag on the tipup springs up!"))
+    assert sink.sent == ["pull"]
+
+    sink.sent.clear()
+    engine.process_input("fishoff")
+    engine.process_line(Line("You notice that the flag on the tipup springs up!"))
+    assert sink.sent == []  # switched off, and it stays off for the next line
+
+    engine.process_input("fishon")
+    engine.process_line(Line("You notice that the flag on the tipup springs up!"))
+    assert sink.sent == ["pull"]
+
+
+def test_an_enable_trigger_group_leaves_an_alias_in_that_group_alone(tmp_path):
+    # MUSHclient has one call per list; only EnableGroup reaches all of them.
+    sink, engine = _world(
+        tmp_path,
+        triggers=[UserTrigger(pattern="backup", send="look", group="combat")],
+        aliases=[UserAlias(pattern="sh *", send="shoot ${1}", group="combat")],
+    )
+    assert engine.set_group_enabled("combat", False, kind="trigger") == 1
+    engine.process_input("sh goblin")
+    engine.process_line(Line("Starting database backup."))
+    assert sink.sent == ["shoot goblin"]  # the alias still worked; the trigger did not fire
+
+
+def test_a_world_scripts_enable_alias_group_reaches_the_players_own_alias(tmp_path):
+    sink, engine, _api = _world_with_scripts(
+        tmp_path,
+        aliases=[
+            UserAlias(pattern="sh *", send="shoot ${1}", group="combat"),
+            UserAlias(pattern="heal", send='EnableAliasGroup("combat", 0)', send_to="script"),
+        ],
+    )
+    engine.process_input("sh goblin")
+    assert sink.sent == ["shoot goblin"]
+
+    engine.process_input("heal")
+    assert engine.process_input("sh goblin") == ["sh goblin"]  # no longer an alias
+
+
+def test_a_world_scripts_enable_timer_group_reaches_the_players_own_timer(tmp_path):
+    from genericmud.packs.user_rules import timer_name
+
+    timer = UserTimer(label="buffs", every=60, send="check buffs", group="Fish")
+    _sink, engine, _api = _world_with_scripts(
+        tmp_path,
+        aliases=[UserAlias(pattern="fishoff", send='EnableTimerGroup("Fish", 0)',
+                           send_to="script")],
+        timers=[timer],
+    )
+    assert engine.is_rule_enabled("timer", timer_name(timer, 0)) is True
+    engine.process_input("fishoff")
+    assert engine.is_rule_enabled("timer", timer_name(timer, 0)) is False
+
+
+def test_a_soundpacks_group_switch_stays_inside_the_pack(tmp_path):
+    # Only the world's own scripting space reaches the player's rules. A soundpack's world-level
+    # script is the pack's script, and its plugins' calls stay in their plugin, as MUSHclient's do.
+    from genericmud.scripting.mushclient_compat import MushclientPack
+
+    sink, engine = _world(
+        tmp_path,
+        triggers=[UserTrigger(pattern="flag on the tipup springs up", send="pull", group="Fish")],
+    )
+    line = Line("You notice that the flag on the tipup springs up!")
+
+    pack = MushclientPack(ScriptApi(engine, source="a-pack", base_dir=str(tmp_path)))
+    pack._enable_trigger_group("Fish", 0)  # the pack's own world-level script
+    engine.process_line(line)
+    assert sink.sent == ["pull"]
+
+    sink.sent.clear()
+    pack._current_plugin = "a-plugin"
+    pack._enable_trigger_group("Fish", 0)  # and one of its plugins
+    engine.process_line(line)
+    assert sink.sent == ["pull"]

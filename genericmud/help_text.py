@@ -292,7 +292,9 @@ MUSHclient's function names beside mud.*: Send, Note, print, GetVariable and
 SetVariable (the same values mud.get_var and mud.set_var use), DoAfter, AddTrigger,
 AddAlias, AddTimer, EnableTrigger, PlaySound, the world table, and the constants such
 code tests. That is so something written for MUSHclient works here as it stands, and
-so its documentation is a usable reference. mud.* is still the shorter way, and the
+so its documentation is a usable reference. EnableTriggerGroup and its siblings reach
+the rules you made yourself, as they reach a world's own triggers in MUSHclient; a
+plugin's call stays inside that plugin. mud.* is still the shorter way, and the
 only one that speaks, follows the data the MUD sends, and reaches your other sessions.
 A soundpack keeps its own space: it never sees mud.*, and your scripts never see a
 pack's variables.

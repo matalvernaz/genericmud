@@ -779,32 +779,49 @@ class AutomationEngine:
             return False
         return True
 
-    def set_group_enabled(self, group: str, enabled: bool) -> int:
+    def set_group_enabled(self, group: str, enabled: bool, *, kind: str = "") -> int:
         """Turn every rule in a named group on or off; returns how many changed.
 
         MUSHclient's EnableGroup, and the reason to put a name on a set of rules: "all the
         combat triggers off" is one call rather than a list the player has to keep in step with
         the rules. A group nothing belongs to is not an error -- it is a group waiting.
+
+        ``kind`` limits it to one sort of rule, keyed the way :meth:`is_rule_enabled` keys them:
+        MUSHclient's EnableTriggerGroup and its siblings each act on one list, where its
+        EnableGroup acts on all of them. Empty means every kind.
         """
         if not group:
             return 0
+
+        def wanted(which: str) -> bool:
+            return not kind or kind == which
+
         changed = 0
-        for rule in [*self._triggers, *self._aliases]:
-            if rule.group == group:
-                rule.enabled = enabled
-                changed += 1
-        for timer in self._named_timers:
-            if timer.group == group and timer.set_enabled(enabled):
-                changed += 1
-        for binding in self._key_bindings:
-            if binding.group == group:
-                binding.enabled = enabled
-                changed += 1
-        self._rebuild_keys()  # a combo whose binding went off falls back to an earlier owner
-        for watch in self._data_watches:
-            if watch.group == group:
-                watch.enabled = enabled
-                changed += 1
+        if wanted("trigger"):
+            for rule in self._triggers:
+                if rule.group == group:
+                    rule.enabled = enabled
+                    changed += 1
+        if wanted("alias"):
+            for rule in self._aliases:
+                if rule.group == group:
+                    rule.enabled = enabled
+                    changed += 1
+        if wanted("timer"):
+            for timer in self._named_timers:
+                if timer.group == group and timer.set_enabled(enabled):
+                    changed += 1
+        if wanted("key"):
+            for binding in self._key_bindings:
+                if binding.group == group:
+                    binding.enabled = enabled
+                    changed += 1
+            self._rebuild_keys()  # a combo whose binding went off falls back to an earlier owner
+        if wanted("data"):
+            for watch in self._data_watches:
+                if watch.group == group:
+                    watch.enabled = enabled
+                    changed += 1
         return changed
 
     def is_rule_enabled(self, kind: str, key: object, *, source: str = "") -> bool | None:
