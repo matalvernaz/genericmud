@@ -186,7 +186,9 @@ this client again, a script -- a function name, or Lua code such as
 mud.set_enabled("combat", false) -- or a script variable, which stores the text under
 a name you give it so ${script:name} can read it later. In a script, ${1} or the older
 %1 means the captured text as a value: it is never pasted into the Lua, so nothing the
-MUD sent can be run as code, which is also why a literal %1 cannot be written there.
+MUD sent can be run as code. For a literal %1 there, double the percent sign, as in
+string.format("%%3d", hits). A % straight after a value, as in n%2, is Lua's remainder,
+even on the next line. To start a new statement with a capture, put a ; before it.
 The manager's list says where each rule's text goes: send look, note Backup started, run
 script on_backup, store %1 in
 variable pager, and for an alias, sh * sends shout %1. Add any spoken text, sound, line
@@ -296,9 +298,11 @@ SetVariable (the same values mud.get_var and mud.set_var use), DoAfter, AddTrigg
 AddAlias, AddTimer, EnableTrigger, PlaySound, the world table, and the constants such
 code tests. That is so something written for MUSHclient works here as it stands, and
 so its documentation is a usable reference. EnableTriggerGroup and its siblings reach
-the rules you made yourself, as they reach a world's own triggers in MUSHclient; a
-plugin's call stays inside that plugin. mud.* is still the shorter way, and the
-only one that speaks, follows the data the MUD sends, and reaches your other sessions.
+the rules you made yourself and the ones your scripts made, as they reach a world's own
+triggers in MUSHclient, and never a soundpack's rules; a plugin's call stays inside that
+plugin. mud.set_group_enabled reaches every rule in the group, a soundpack's too.
+mud.* is still the shorter way, and the only one that speaks, follows the data the MUD
+sends, and reaches your other sessions.
 A soundpack keeps its own space: it never sees mud.*, and your scripts never see a
 pack's variables.
 

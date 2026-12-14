@@ -23,13 +23,14 @@ from datetime import datetime, time, timedelta
 from pathlib import Path
 
 from genericmud.automation.engine import AutomationEngine, MatchContext
+from genericmud.automation.owners import HAND_MADE
 from genericmud.config.atomic import atomic_write_text
 from genericmud.model.buffer import Line
 from genericmud.render.ansi import strip_ansi
 from genericmud.scripting.api import ScriptApi
 from genericmud.voice.router import REVIEW_CHANNEL
 
-SOURCE = "user"  # registration source: remove_source(SOURCE) clears rules for reload
+SOURCE = HAND_MADE  # registration source: remove_source(SOURCE) clears rules for reload
 # The order a rule has when the player has not set one. Priority is worked out from it so that a
 # world with no orders behaves as it did before orders existed (MUSHclient's own default).
 DEFAULT_ORDER = 100
@@ -372,24 +373,36 @@ def _captures_as_values(source: str) -> str:
     MUSHclient substitutes the captured text into the script before running it, so a MUD line
     containing a quote can become code. The same two spellings are kept here, but they compile to
     the ``wildcards`` table entry: inside a quoted or long string the literal is cut and
-    concatenated (``"put %2 in bucket"`` becomes ``"put " .. wildcards[2] .. " in bucket"``), and
-    anywhere else the entry stands where the marker was written (``Send(%1)`` becomes
-    ``Send(wildcards[1])``). ``line`` and ``wildcards`` are the script's parameters, so neither can
-    break out of its string.
+    concatenated, in parentheses so the string stays one value wherever it stood
+    (``"put %2 in bucket"`` becomes ``("put " .. wildcards[2] .. " in bucket")``, so
+    ``Send "got %1"`` and ``#"%1"`` mean what they say), and anywhere else the entry stands where
+    the marker was written (``Send(%1)`` becomes ``Send(wildcards[1])``). ``line`` and
+    ``wildcards`` are the script's parameters, so neither can break out of its string.
 
-    Anything that is not a digit after the marker is left alone, so Lua's ``%`` operator and
-    ``%d``-style formats keep working; a literal ``%1`` in script text cannot be written, which is
-    also true in MUSHclient. Comments are left exactly as typed. A marker inside a comment is
-    never reached, and one inside a long string is concatenated out of it.
+    A rule's script was plain Lua before this, so a ``%`` that can only be Lua's is left as Lua's:
+    straight after a value (a name, a number, a closing bracket or a string), as in ``n%2``, it is
+    the remainder operator. ``%%`` before a digit is a literal ``%`` and that digit, MUSHclient's
+    own escape, so ``string.format("%%3d", n)`` can be written; ``%%`` before anything else is
+    left as typed, so Lua patterns like ``"100%%"`` keep working. Anything that is not a digit
+    after the marker is left alone, so ``%d``-style formats keep working. Comments are left
+    exactly as typed.
     """
     out: list[str] = []
     index, length = 0, len(source)
-
-    def expression(match: re.Match[str]) -> str:
-        return _CAPTURE_VALUE.format(match.group(1) or match.group(2))
+    # Whether the last thing written ends a value. A `%` after one is Lua's remainder operator,
+    # because a value can't follow a value; anywhere else it can only be a capture.
+    after_value = False
+    # Names that aren't values yet. After `function` comes its name (a.b:c) and then a parameter
+    # list, whose `)` is followed by a statement, not a value; after `local` come the names it
+    # declares, and a declaration without `=` ends there. A statement can start with a capture
+    # (`%1:upper()`), so neither may make the next `%` a remainder.
+    naming = ""  # "function", "local", or "" when neither is under way
+    parentheses: list[bool] = []  # one per open `(`: True for a parameter list
 
     while index < length:
         char = source[index]
+
+        # A comment is left exactly as typed, and doesn't change what came before it.
         if source.startswith("--", index):
             start = index
             bracket = _long_bracket_at(source, index + 2)
@@ -400,36 +413,106 @@ def _captures_as_values(source: str) -> str:
             else:
                 newline = source.find("\n", index)
                 index = length if newline < 0 else newline
-            out.append(source[start:index])  # a comment is left exactly as typed
+            out.append(source[start:index])
+            continue
+
+        literal = _LITERAL_PERCENT_RE.match(source, index)
+        if literal is not None:
+            out.append(literal.group(1))  # %%1 is the two characters %1
+            index = literal.end()
+            after_value = True  # Lua reads it as a remainder by that number
+            naming = ""
             continue
 
         marker = _CAPTURE_VALUE_RE.match(source, index)
-        if marker is not None:
-            out.append(expression(marker))
+        if marker is not None and not (after_value and char == "%"):
+            out.append(_CAPTURE_VALUE.format(marker.group(1) or marker.group(2)))
             index = marker.end()
+            after_value = True
+            naming = ""
             continue
 
         if char in "\"'":
             pieces, index = _string_with_values(source, index, char)
-            out.append(" .. ".join(pieces))
+            out.append(_one_value(pieces))
+            after_value = True
+            naming = ""
             continue
 
         bracket = _long_bracket_at(source, index)
         if bracket is not None:
             pieces, index = _long_string_with_values(source, index, bracket)
-            out.append(" .. ".join(pieces))
+            out.append(_one_value(pieces))
+            after_value = True
+            naming = ""
+            continue
+
+        token = _NAME_RE.match(source, index) or _NUMBER_RE.match(source, index)
+        if token is not None:
+            word = token.group(0)
+            out.append(word)
+            index = token.end()
+            after_value = word not in _LUA_KEYWORDS or word in _LUA_VALUE_KEYWORDS
+            is_name = (word[0].isalpha() or word[0] == "_") and word not in _LUA_KEYWORDS
+            if word in ("function", "local"):
+                naming = word
+            elif is_name and naming == "local":
+                after_value = False  # declared, not a value: `local x` may be the whole statement
+            elif not (is_name and naming == "function"):
+                naming = ""
+            continue
+
+        if source.startswith("...", index):
+            out.append("...")
+            index += 3
+            after_value = True
+            naming = ""
             continue
 
         out.append(char)
         index += 1
+        if char.isspace():
+            continue
+        if char == "(":
+            parentheses.append(naming == "function")
+            after_value = False
+        elif char == ")":
+            closes_parameters = parentheses.pop() if parentheses else False
+            after_value = not closes_parameters
+        else:
+            after_value = char in "]}"
+        in_function_name = naming == "function" and char in ".:"
+        in_local_names = naming == "local" and char == ","
+        if not (in_function_name or in_local_names):
+            naming = ""
 
     return "".join(out)
+
+
+def _one_value(pieces: list[str]) -> str:
+    """A string cut around its captures, joined back into one parenthesised value."""
+    if len(pieces) == 1:
+        return pieces[0]
+    return "(" + " .. ".join(pieces) + ")"
 
 
 # A capture as its own Lua value. Out of range reads as an empty string, which is what
 # MUSHclient leaves where a wildcard number has no match.
 _CAPTURE_VALUE = '(wildcards[{}] or "")'
 _CAPTURE_VALUE_RE = re.compile(r"%([1-9])|\$\{([1-9])\}")
+# %% before a digit: a literal percent sign and that digit, as MUSHclient writes one.
+_LITERAL_PERCENT_RE = re.compile(r"%(%[1-9])")
+_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_NUMBER_RE = re.compile(
+    r"0[xX][0-9A-Fa-f]*(?:\.[0-9A-Fa-f]*)?(?:[pP][+-]?\d+)?|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
+)
+# Lua 5.1's keywords, the Lua a rule's script runs on: goto only became one in 5.2.
+_LUA_KEYWORDS = frozenset(
+    "and break do else elseif end false for function if in local nil not or repeat "
+    "return then true until while".split()
+)
+# The keywords that are values themselves, so a % after one is a remainder like any other.
+_LUA_VALUE_KEYWORDS = frozenset({"nil", "true", "false"})
 
 
 def _long_bracket_at(source: str, index: int) -> tuple[int, str] | None:
@@ -460,6 +543,11 @@ def _string_with_values(source: str, index: int, quote: str) -> tuple[list[str],
             index += 1
             closed = True
             break
+        literal = _LITERAL_PERCENT_RE.match(source, index)
+        if literal is not None:
+            current.append(literal.group(1))  # %%1 is the two characters %1
+            index = literal.end()
+            continue
         marker = _CAPTURE_VALUE_RE.match(source, index)
         if marker is not None:
             current.append(quote)  # close this piece, and reopen after the value
@@ -481,35 +569,75 @@ def _string_with_values(source: str, index: int, quote: str) -> tuple[list[str],
 def _long_string_with_values(
     source: str, index: int, bracket: tuple[int, str]
 ) -> tuple[list[str], int]:
-    """One long string (``[[...]]``), cut into pieces around its ``%n`` markers."""
+    """One long string (``[[...]]``), cut into pieces around its ``%n`` markers.
+
+    Without a marker it is left as it was, bar a ``%%1``, which is ``%1``. With one, each run of
+    text between the markers becomes an ordinary quoted string rather than a long bracket closed
+    and reopened beside it: a ``]`` at the end of the text would meet the closing bracket and end
+    the string early (``[[a]%1]]``), where a quoted string escapes whatever it holds.
+    """
     open_length, close = bracket
     opening = source[index:index + open_length]
-    pieces: list[str] = []
-    current = [opening]
     index += open_length
-    closed = False
+    texts: list[str] = []  # the text between the markers, as typed
+    values: list[str] = []  # the capture after each run of text but the last
+    current: list[str] = []
     while index < len(source):
         if source.startswith(close, index):
-            current.append(close)
             index += len(close)
-            closed = True
             break
+        literal = _LITERAL_PERCENT_RE.match(source, index)
+        if literal is not None:
+            current.append(literal.group(1))  # %%1 is the two characters %1
+            index = literal.end()
+            continue
         marker = _CAPTURE_VALUE_RE.match(source, index)
         if marker is not None:
-            current.append(close)  # close this piece, and reopen after the value
-            pieces.append("".join(current))
-            pieces.append(_CAPTURE_VALUE.format(marker.group(1) or marker.group(2)))
-            current = [opening]
+            texts.append("".join(current))
+            values.append(_CAPTURE_VALUE.format(marker.group(1) or marker.group(2)))
+            current = []
             index = marker.end()
             continue
         current.append(source[index])
         index += 1
-    if not closed:
-        current.append(close)  # unterminated, ditto
-    if pieces:
-        pieces.append("".join(current))
-        return pieces, index
-    return ["".join(current)], index
+    texts.append("".join(current))
+    if not values:
+        # An unterminated one is closed, so what we produce still parses.
+        return [opening + texts[0] + close], index
+
+    # Lua drops a newline straight after a long string's opening bracket and reads every newline
+    # in one as "\n"; a quoted string does neither, so both are done here.
+    texts[0] = _FIRST_NEWLINE_RE.sub("", texts[0], count=1)
+    pieces: list[str] = []
+    for position, text in enumerate(texts):
+        pieces.append(_lua_quoted(_NEWLINE_RE.sub("\n", text)))
+        if position < len(values):
+            pieces.append(values[position])
+    return pieces, index
+
+
+_FIRST_NEWLINE_RE = re.compile(r"\A(?:\r\n|\n\r|\n|\r)")
+_NEWLINE_RE = re.compile(r"\r\n|\n\r|\n|\r")
+
+
+def _lua_quoted(text: str) -> str:
+    """``text`` as a double-quoted Lua string that reads back as exactly ``text``."""
+    out = ['"']
+    for char in text:
+        if char == "\\":
+            out.append("\\\\")
+        elif char == '"':
+            out.append('\\"')
+        elif char == "\n":
+            out.append("\\n")
+        elif char == "\r":
+            out.append("\\r")
+        elif ord(char) < 32 or ord(char) == 127:
+            out.append(f"\\{ord(char):03d}")  # three digits, so a digit after it stays text
+        else:
+            out.append(char)
+    out.append('"')
+    return "".join(out)
 
 
 def _commands(text: str, *, keep_spaces: bool = False) -> tuple[str, ...]:

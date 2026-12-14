@@ -763,8 +763,11 @@ available, none of that sequence is sent and genericMud speaks the problem once.
 
 A rule that sends to a script understands `${1}` and `%1` too, but there they are
 values: the captured text arrives through the script's `wildcards` table, so a
-MUD line can never be read as code. A literal `%1` in script text therefore can't
-be written, which is also true in MUSHclient.
+MUD line can never be read as code. To write a literal `%1` there, double the
+percent sign, as MUSHclient does: `string.format("%%3d", hits)`. A `%` straight
+after a value, as in `n%2`, is Lua's remainder and is left alone, even across a
+line break. To start a new statement with a capture after a value, put a `;`
+before it: `${1}` is always the capture, but it doesn't end the statement before.
 
 The speech fields understand the same variables, so a hotkey whose speech is
 `${mud:Char.Vitals.hp} health` reads your health out when you press it, with no
