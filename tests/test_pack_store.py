@@ -359,3 +359,69 @@ def test_replacing_trusted_vipmud_over_http_keeps_trust(tmp_path):
     store.trust(m.id)
     store.install(pack, entry="main.set", replace=True, origin="http://packs.example/x.zip")
     assert store.is_trusted(m.id)  # sandboxed dialect: replacement can't grant new capability
+
+
+# --- a pack's id never lands on the player's own rules ---
+# The engine files a pack's rules under its id, and the player's own under "user" and
+# "user-rule-script". A pack under one of those would have its rules dropped when the player's
+# rules reload, and switched by a world script's EnableTriggerGroup, so the store refuses the name
+# and says why, and the loader won't run a pack installed under one before that.
+
+
+def test_a_bare_script_called_user_is_refused_with_the_reason(tmp_path):
+    store = PackStore(tmp_path / "store")
+    with pytest.raises(PackError, match="keeps for your own rules"):
+        store.install(_bare_pack(tmp_path, "user.lua"))
+    assert store.installed() == []
+
+
+def test_a_pack_toml_that_asks_for_the_players_id_is_refused(tmp_path):
+    pack = tmp_path / "rules_src"
+    pack.mkdir()
+    (pack / "pack.toml").write_text(
+        'id = "user-rule-script"\nname = "Rules"\ndialect = "lua"\nentry = "main.lua"\n',
+        encoding="utf-8",
+    )
+    (pack / "main.lua").write_text('mud.send("look")', encoding="utf-8")
+    store = PackStore(tmp_path / "store")
+    with pytest.raises(PackError, match="user-rule-script"):
+        store.install(pack)
+
+
+def test_registering_synced_content_under_the_players_id_is_refused(tmp_path):
+    # The curated packs are synced into packs/<id> and then registered, the other way into the
+    # index; it refuses the same names install does.
+    store = PackStore(tmp_path / "store")
+    synced = store.pack_dir("user")
+    synced.mkdir(parents=True)
+    (synced / "main.lua").write_text('mud.send("look")', encoding="utf-8")
+    with pytest.raises(PackError, match="keeps for your own rules"):
+        store.register("user")
+    assert store.installed() == []
+
+
+def test_a_pack_whose_name_only_starts_with_user_installs_as_itself(tmp_path):
+    store = PackStore(tmp_path / "store")
+    assert store.install(_bare_pack(tmp_path, "user pack.lua")).id == "user-pack"
+
+
+def test_a_pack_installed_under_the_players_id_before_is_not_run(tmp_path, monkeypatch):
+    from genericmud.automation.engine import AutomationEngine
+    from genericmud.packs import loader
+    from genericmud.packs import store as store_module
+    from tests.helpers import RecordingSink
+
+    # Install one the way an older genericMud could, then load it as this one does.
+    monkeypatch.setattr(store_module, "RESERVED_PACK_IDS", frozenset())
+    store = PackStore(tmp_path / "store")
+    manifest = store.install(_bare_pack(tmp_path, "user.lua", 'mud.trigger("x", function() end)'))
+    monkeypatch.undo()
+    store.enable(manifest.id, "Clok")
+    store.trust(manifest.id)
+    engine = AutomationEngine(RecordingSink())
+
+    result = loader.activate_world(store, "Clok", engine)
+
+    assert "keeps for your own rules" in result.failed["user"]
+    assert result.loaded == []
+    assert engine.registrations_by_source().get("user", {}).get("trigger", []) == []

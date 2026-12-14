@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from dataclasses import replace as dataclass_replace  # 'replace' the kwarg shadows it here
 from pathlib import Path
 
+from genericmud.automation.owners import RESERVED_PACK_IDS
 from genericmud.config.atomic import atomic_write_text
 from genericmud.packs.manifest import CODE_EXEC_DIALECTS, PackManifest, load_manifest, slugify
 
@@ -36,6 +37,21 @@ class PackExists(PackError):
 
 class UnknownPack(PackError):
     """Referenced a pack id the store has never installed."""
+
+
+def _refuse_reserved_id(pack_id: str) -> None:
+    """Refuse a pack id the player's own rules are filed under, saying why.
+
+    A pack's rules are filed under its id, so a pack called "user" would have its rules taken for
+    the player's own: dropped whenever those reload, and switched by a world script's
+    EnableTriggerGroup. Both ways into the index (install and register) check this.
+    """
+    if pack_id in RESERVED_PACK_IDS:
+        raise PackError(
+            f"Can't install this soundpack: its name, {pack_id}, is the one genericMud keeps "
+            "for your own rules. Rename its file, or the id in its pack.toml, and install it "
+            "again."
+        )
 
 
 class PackStore:
@@ -102,6 +118,7 @@ class PackStore:
             manifest = dataclass_replace(manifest, id=slugify(pack_id))
         if origin:
             manifest = dataclass_replace(manifest, origin=origin)
+        _refuse_reserved_id(manifest.id)
         index = self._load_index()
         if manifest.id in index and not replace:
             raise PackExists(f"pack {manifest.id!r} already installed; pass replace=True to update")
@@ -172,6 +189,7 @@ class PackStore:
         its overlap guard forbids source==dest anyway. Reads the dir's ``pack.toml`` for
         identity; ``enable``/``trust`` stay separate, as with :meth:`install`.
         """
+        _refuse_reserved_id(pack_id)  # the dir name is the id here (see below)
         source = self.pack_dir(pack_id)
         if not source.is_dir():
             raise PackError(f"no pack directory to register: {source}")

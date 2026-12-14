@@ -779,7 +779,14 @@ class AutomationEngine:
             return False
         return True
 
-    def set_group_enabled(self, group: str, enabled: bool, *, kind: str = "") -> int:
+    def set_group_enabled(
+        self,
+        group: str,
+        enabled: bool,
+        *,
+        kind: str = "",
+        owned: Callable[[str], bool] | None = None,
+    ) -> int:
         """Turn every rule in a named group on or off; returns how many changed.
 
         MUSHclient's EnableGroup, and the reason to put a name on a set of rules: "all the
@@ -789,6 +796,11 @@ class AutomationEngine:
         ``kind`` limits it to one sort of rule, keyed the way :meth:`is_rule_enabled` keys them:
         MUSHclient's EnableTriggerGroup and its siblings each act on one list, where its
         EnableGroup acts on all of them. Empty means every kind.
+
+        ``owned`` limits it to the rules whose source it accepts. A MUSHclient world script
+        passes :func:`genericmud.automation.owners.players_own`, so its group switch reaches the
+        player's own rules and no pack's. None means every source, which is what
+        mud.set_group_enabled asks for.
         """
         if not group:
             return 0
@@ -796,30 +808,33 @@ class AutomationEngine:
         def wanted(which: str) -> bool:
             return not kind or kind == which
 
+        def mine(source: str) -> bool:
+            return owned is None or owned(source)
+
         changed = 0
         if wanted("trigger"):
             for rule in self._triggers:
-                if rule.group == group:
+                if rule.group == group and mine(rule.source):
                     rule.enabled = enabled
                     changed += 1
         if wanted("alias"):
             for rule in self._aliases:
-                if rule.group == group:
+                if rule.group == group and mine(rule.source):
                     rule.enabled = enabled
                     changed += 1
         if wanted("timer"):
             for timer in self._named_timers:
-                if timer.group == group and timer.set_enabled(enabled):
+                if timer.group == group and mine(timer.source) and timer.set_enabled(enabled):
                     changed += 1
         if wanted("key"):
             for binding in self._key_bindings:
-                if binding.group == group:
+                if binding.group == group and mine(binding.source):
                     binding.enabled = enabled
                     changed += 1
             self._rebuild_keys()  # a combo whose binding went off falls back to an earlier owner
         if wanted("data"):
             for watch in self._data_watches:
-                if watch.group == group:
+                if watch.group == group and mine(watch.source):
                     watch.enabled = enabled
                     changed += 1
         return changed
@@ -866,7 +881,14 @@ class AutomationEngine:
             return found
         return None
 
-    def set_enabled(self, name: str, enabled: bool, *, kind: str = "") -> bool:
+    def set_enabled(
+        self,
+        name: str,
+        enabled: bool,
+        *,
+        kind: str = "",
+        owned: Callable[[str], bool] | None = None,
+    ) -> bool:
         """Turn a named trigger, alias or key on or off; True if one had that name.
 
         MUSHclient's EnableTrigger/EnableAlias/EnableKey, which act by name because a script has
@@ -875,6 +897,9 @@ class AutomationEngine:
 
         ``kind`` limits it to one list, as each MUSHclient call does: a trigger and an alias can
         share a name, and EnableTrigger must not switch both. Empty means every kind.
+
+        ``owned`` limits it to the rules whose source it accepts, as for
+        :meth:`set_group_enabled`; None means every source.
         """
         if not name:
             return False
@@ -882,21 +907,29 @@ class AutomationEngine:
         def wanted(which: str) -> bool:
             return not kind or kind == which
 
+        def mine(source: str) -> bool:
+            return owned is None or owned(source)
+
         found = False
         # Hotkeys are not in this sweep: a binding has no name to be switched by, and
         # iterating the effective dict would hand ``rule.name`` a plain string.
         if wanted("trigger"):
             for rule in self._triggers:
-                if rule.name == name:
+                if rule.name == name and mine(rule.source):
                     rule.enabled = enabled
                     found = True
         if wanted("alias"):
             for rule in self._aliases:
-                if rule.name == name:
+                if rule.name == name and mine(rule.source):
                     rule.enabled = enabled
                     found = True
-        if wanted("timer") and self.set_timer_enabled(name, enabled):
-            found = True
+        if wanted("timer"):
+            # Looked for among the timers this call may touch, rather than found by name and
+            # then checked: a name held by someone else's timer is simply not found here.
+            for timer in self._named_timers:
+                if timer.name == name and mine(timer.source):
+                    timer.set_enabled(enabled)
+                    found = True
         return found
 
     def remove_trigger(self, name: str) -> None:

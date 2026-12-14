@@ -26,11 +26,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from genericmud.automation.engine import AutomationEngine
+from genericmud.automation.owners import RULE_SCRIPTS
 from genericmud.scripting.world_runtime import world_runtime
 
 # The engine source for code rules write, so what a rule's script registers is filed under the
 # world's own scripting (the scripts' rules carry their own ``user-script:<n>`` source).
-RULE_SOURCE = "user-rule-script"
+RULE_SOURCE = RULE_SCRIPTS
 
 
 class RuleScripts:

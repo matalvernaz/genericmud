@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from genericmud.automation.engine import AutomationEngine
+from genericmud.automation.owners import SCRIPT_FILES_PREFIX
 from genericmud.config.atomic import atomic_write_text
 from genericmud.scripting.mushclient_compat import MushclientPack
 from genericmud.scripting.world_runtime import world_runtime
@@ -14,7 +15,7 @@ from genericmud.scripting.world_runtime import world_runtime
 SCRIPTS_DIRNAME = "scripts"
 # The engine source every rule a world's script registers is filed under, one generation per
 # reload: "user-script:3". The manager shows those rules, so the prefix is named here.
-SOURCE_PREFIX = "user-script:"
+SOURCE_PREFIX = SCRIPT_FILES_PREFIX
 DEFAULT_SCRIPT_NAME = "main.lua"
 _SCRIPT_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.lua", re.IGNORECASE)
 _WINDOWS_RESERVED = {

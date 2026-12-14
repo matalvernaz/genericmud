@@ -596,22 +596,38 @@ class ScriptApi:
         opts.setdefault("source", self._source)
         return self._engine.add_trigger(pattern, callback, **opts)  # type: ignore[arg-type]
 
-    def set_group_enabled(self, group: str, enabled: bool = True, *, kind: str = "") -> int:
+    def set_group_enabled(
+        self,
+        group: str,
+        enabled: bool = True,
+        *,
+        kind: str = "",
+        owned: Callable[[str], bool] | None = None,
+    ) -> int:
         """Turn every rule in a group on or off (MUSHclient's EnableGroup); how many changed.
 
         ``kind`` limits it to one sort of rule ("trigger", "alias", "timer", "key", "data"),
         which the MUSHclient emulation needs: its EnableTriggerGroup and its siblings each act
-        on one list, where its EnableGroup acts on all of them.
+        on one list, where its EnableGroup acts on all of them. ``owned`` limits it to the rules
+        whose source it accepts (see AutomationEngine.set_group_enabled); None means every source.
         """
-        return self._engine.set_group_enabled(str(group), bool(enabled), kind=kind)
+        return self._engine.set_group_enabled(str(group), bool(enabled), kind=kind, owned=owned)
 
-    def set_enabled(self, name: str, enabled: bool = True, *, kind: str = "") -> bool:
+    def set_enabled(
+        self,
+        name: str,
+        enabled: bool = True,
+        *,
+        kind: str = "",
+        owned: Callable[[str], bool] | None = None,
+    ) -> bool:
         """Turn a named rule on or off, as MUSHclient's EnableTrigger/EnableAlias do.
 
         ``kind`` limits it to one list ("trigger", "alias", "timer"), as those calls do: a
-        trigger and an alias can share a name. Empty means every kind.
+        trigger and an alias can share a name. Empty means every kind. ``owned`` limits it to
+        the rules whose source it accepts; None means every source.
         """
-        return self._engine.set_enabled(str(name), bool(enabled), kind=kind)
+        return self._engine.set_enabled(str(name), bool(enabled), kind=kind, owned=owned)
 
     def remove_trigger(self, name: str) -> None:
         """Drop a previously-registered trigger by name (dynamic MUSHclient triggers)."""

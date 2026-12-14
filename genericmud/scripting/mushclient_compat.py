@@ -37,6 +37,7 @@ from urllib.request import Request
 from uuid import uuid4
 
 from genericmud.automation.engine import MatchContext, compile_pattern
+from genericmud.automation.owners import players_own
 from genericmud.navigation import expand_speedwalk
 from genericmud.render.ansi import strip_ansi
 from genericmud.safepath import is_absolute
@@ -474,7 +475,9 @@ _PLUGIN_SEQUENCE = 5000  # MUSHclient's default plugin sequence
 # lose_focus, for the window, have no equivalent here yet.
 _WORLD_EVENTS = ("open", "connect", "disconnect", "close", "get_focus", "lose_focus")
 # The pseudo-plugin the world's own script runs as. A group switch called from it also reaches
-# the player's own rules, which is where MUSHclient keeps a world's triggers and aliases.
+# the player's own rules, which is where MUSHclient keeps a world's triggers and aliases, and
+# only those: owners.players_own keeps a soundpack's rules out of its reach, as MUSHclient keeps
+# a plugin's out of a world script's.
 _WORLD_PLUGIN = "world"
 _PLUGIN_DATE = re.compile(r"^(\d+)-(\d+)-(\d+)(?:\s+(\d+)(?::(\d+))?(?::(\d+))?)?$")
 
@@ -2649,7 +2652,9 @@ class MushclientPack:
         if state is None:
             # The world's own timer of that name, as EnableTrigger/EnableAlias reach its rules.
             if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:
-                if self._api.set_enabled(str(name or ""), _lua_flag(enabled), kind="timer"):
+                if self._api.set_enabled(
+                    str(name or ""), _lua_flag(enabled), kind="timer", owned=players_own
+                ):
                     return E_OK
             return E_TIMER_NOT_FOUND
         self._set_timer_enabled(key, state, _lua_flag(enabled))
@@ -2689,7 +2694,9 @@ class MushclientPack:
             self._set_timer_enabled(key, state, flag)
         count = len(timers)
         if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:  # the world's own too
-            count += self._api.set_group_enabled(str(group or ""), flag, kind="timer")
+            count += self._api.set_group_enabled(
+                str(group or ""), flag, kind="timer", owned=players_own
+            )
         return count
 
     def _delete_timer_group(self, group: object = "", *_args: object) -> int:
@@ -3660,7 +3667,9 @@ class MushclientPack:
             # world's own rules when this is the world's own script -- the same reach the group
             # switches have, and the reason EnableTrigger works in a MUSHclient world script.
             if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:
-                if self._api.set_enabled(str(name or ""), _lua_flag(enabled), kind=kind):
+                if self._api.set_enabled(
+                    str(name or ""), _lua_flag(enabled), kind=kind, owned=players_own
+                ):
                     return E_OK
             return self._not_found(kind)
         self._set_rule_enabled(rule, _lua_flag(enabled))
@@ -3689,7 +3698,7 @@ class MushclientPack:
             self._set_rule_enabled(rule, flag)
         count = len(rules)
         if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:
-            count += self._api.set_group_enabled(name, flag, kind=kind)
+            count += self._api.set_group_enabled(name, flag, kind=kind, owned=players_own)
         return count
 
     def _enable_trigger_group(

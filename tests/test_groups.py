@@ -679,3 +679,174 @@ def test_a_soundpacks_group_switch_stays_inside_the_pack(tmp_path):
     pack._enable_trigger("fish-flag", 0)  # by name, from a plugin, reaches nothing of the player's
     engine.process_line(line)
     assert sink.sent == ["pull"]
+
+
+# --- a world script reaches the player's own rules, and no pack's ---
+
+
+def _a_pack_in_the_same_group(engine):
+    """A native Lua pack, under its own source, with one of each switchable thing in "combat".
+
+    Its trigger and alias are named "hit", the same name the player's rules use below, and its
+    timer holds the name "pack-tick". A world script's MUSHclient calls must leave all of it alone:
+    in MUSHclient a world script's EnableTriggerGroup reaches the world's triggers, never a
+    plugin's, and a soundpack here is what a plugin is there.
+    """
+    pack = ScriptApi(engine, source="some-pack", base_dir="")
+    fired: list[str] = []
+    rules = {
+        "trigger": pack.add_trigger(
+            "the pack hears this", lambda *_: fired.append("trigger"), name="hit", group="combat"
+        ),
+        "alias": pack.add_alias(
+            "packcmd", lambda *_: fired.append("alias"), name="hit", group="combat"
+        ),
+        "timer": pack.add_named_timer("pack-tick", 60, lambda: None, every=60, group="combat"),
+        "data": pack.add_data_watch("Char.Vitals", lambda *_: None, group="combat"),
+    }
+    pack.add_key("f5", lambda *_: None, group="combat")
+    return rules
+
+
+def _players_own_in_the_same_group():
+    """The player's trigger, alias and timer in "combat", the trigger and alias named "hit"."""
+    return {
+        "triggers": [UserTrigger(pattern="mine fires", send="mine", group="combat", label="hit")],
+        "aliases": [UserAlias(pattern="myhit", send="punch", group="combat", label="hit")],
+        "timers": [UserTimer(label="buffs", every=60, send="check buffs", group="combat")],
+    }
+
+
+@pytest.mark.parametrize(
+    ("call", "reaches"),
+    [
+        ('EnableTriggerGroup("combat", 0)', {"trigger"}),
+        ('EnableAliasGroup("combat", 0)', {"alias"}),
+        ('EnableTimerGroup("combat", 0)', {"timer"}),
+        ('EnableGroup("combat", 0)', {"trigger", "alias", "timer"}),
+    ],
+)
+def test_a_world_scripts_group_switch_leaves_a_packs_rules_in_that_group_alone(
+    tmp_path, call, reaches
+):
+    from genericmud.packs.user_rules import timer_name
+
+    own = _players_own_in_the_same_group()
+    own["aliases"].append(UserAlias(pattern="groupoff", send=call, send_to="script"))
+    _sink, engine, _api = _world_with_scripts(tmp_path, **own)
+    pack = _a_pack_in_the_same_group(engine)
+
+    engine.process_input("groupoff")
+
+    # Nothing of the pack's was switched: not its trigger, alias, timer, data watch or hotkey.
+    assert {kind: rule.enabled for kind, rule in pack.items()} == {
+        "trigger": True, "alias": True, "timer": True, "data": True,
+    }
+    assert engine.is_rule_enabled("key", "f5", source="some-pack") is True
+    # And the call still did its job on the player's own rules of the kinds it covers.
+    players = {
+        "trigger": [r.enabled for r in engine._triggers if r.source == user_rules.SOURCE],
+        "alias": [r.enabled for r in engine._aliases if r.source == user_rules.SOURCE
+                  and r.name == "hit"],
+        "timer": [engine.is_rule_enabled("timer", timer_name(own["timers"][0], 0))],
+    }
+    assert {kind for kind, states in players.items() if states == [False]} == reaches
+
+
+def test_a_world_scripts_enable_by_name_leaves_a_packs_rule_of_that_name_alone(tmp_path):
+    from genericmud.scripting.mushclient_rules import E_TIMER_NOT_FOUND
+
+    own = _players_own_in_the_same_group()
+    own["aliases"].append(
+        UserAlias(
+            pattern="nameoff",
+            send='EnableTrigger("hit", 0)\nEnableAlias("hit", 0)\n'
+            'Send("timer " .. EnableTimer("pack-tick", 0))',
+            send_to="script",
+        )
+    )
+    sink, engine, _api = _world_with_scripts(tmp_path, **own)
+    pack = _a_pack_in_the_same_group(engine)
+
+    engine.process_input("nameoff")
+
+    # The pack's "hit" trigger and alias still work, and its timer was never the world's to
+    # switch: EnableTimer answers that the world has no timer of that name.
+    assert sink.sent == [f"timer {E_TIMER_NOT_FOUND}"]
+    assert pack["trigger"].enabled is True
+    assert pack["alias"].enabled is True
+    assert pack["timer"].enabled is True
+    # The player's own "hit" trigger and alias are off.
+    sink.sent.clear()
+    engine.process_line(Line("mine fires"))
+    assert sink.sent == []
+    assert engine.process_input("myhit") == ["myhit"]  # no longer an alias
+
+
+def test_a_world_scripts_group_switch_reaches_the_rules_its_own_scripts_made(tmp_path):
+    # The world's scripting is the player's too: a trigger a script file made with mud.trigger,
+    # and one a rule's own script made, are switched with the player's hand-made rules.
+    from genericmud.scripting.user_scripts import SOURCE_PREFIX, load_scripts, scripts_dir
+
+    scripts_dir(tmp_path).mkdir()
+    (scripts_dir(tmp_path) / "main.lua").write_text(
+        'mud.trigger("from a file", function() end, {group = "combat", label = "file-made"})\n',
+        encoding="utf-8",
+    )
+    _sink, engine, _api = _world_with_scripts(
+        tmp_path,
+        aliases=[
+            UserAlias(
+                pattern="make",
+                send='mud.trigger("from a rule", function() end, '
+                '{group = "combat", label = "rule-made"})',
+                send_to="script",
+            ),
+            UserAlias(pattern="groupoff", send='EnableTriggerGroup("combat", 0)',
+                      send_to="script"),
+        ],
+    )
+    load_scripts(engine, tmp_path, source_prefix=f"{SOURCE_PREFIX}1")
+    engine.process_input("make")
+    assert engine.is_rule_enabled("trigger", "file-made") is True
+    assert engine.is_rule_enabled("trigger", "rule-made") is True
+
+    engine.process_input("groupoff")
+
+    assert engine.is_rule_enabled("trigger", "file-made") is False
+    assert engine.is_rule_enabled("trigger", "rule-made") is False
+
+
+def test_a_trigger_a_world_script_added_can_be_switched_by_name(tmp_path):
+    sink, engine, _api = _world_with_scripts(
+        tmp_path,
+        aliases=[
+            UserAlias(pattern="make", send='AddTrigger("t", "zap", "zapped", 1, -1, 0, "", "")',
+                      send_to="script"),
+            UserAlias(pattern="off", send='EnableTrigger("t", 0)', send_to="script"),
+        ],
+    )
+    engine.process_input("make")
+    engine.process_line(Line("zap"))
+    assert sink.sent == ["zapped"]
+
+    sink.sent.clear()
+    engine.process_input("off")
+    engine.process_line(Line("zap"))
+    assert sink.sent == []
+
+
+def test_mud_set_group_enabled_still_reaches_every_source(tmp_path):
+    # mud.set_group_enabled is genericMud's own call, and switching a pack's group from a world
+    # script is what it is for; only MUSHclient's names keep to the world's own rules.
+    _sink, engine, _api = _world_with_scripts(
+        tmp_path,
+        aliases=[UserAlias(pattern="alloff", send='mud.set_group_enabled("combat", false)',
+                           send_to="script")],
+    )
+    pack = _a_pack_in_the_same_group(engine)
+    engine.process_input("alloff")
+    assert {kind: rule.enabled for kind, rule in pack.items()} == {
+        "trigger": False, "alias": False, "timer": False, "data": False,
+    }
+    assert engine.is_rule_enabled("key", "f5", source="some-pack") is False

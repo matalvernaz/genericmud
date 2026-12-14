@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from genericmud.automation.engine import AutomationEngine
+from genericmud.automation.owners import RESERVED_PACK_IDS
 from genericmud.packs.manifest import PackManifest
 from genericmud.packs.store import PackStore
 from genericmud.scripting.api import ScriptApi
@@ -112,6 +113,17 @@ def activate_world(
     diag = engine.diag
     result = ActivationResult()
     for manifest in store.enabled(world):
+        if manifest.id in RESERVED_PACK_IDS:
+            # Installed before the store refused this name. Its rules would be filed with the
+            # player's own, so it isn't run, and the player is told why.
+            result.failed[manifest.id] = (
+                "its name is the one genericMud keeps for your own rules. Uninstall it and "
+                "install it again under another name"
+            )
+            if diag is not None:
+                diag.event("pack.load", id=manifest.id, dialect=manifest.dialect,
+                           status="reserved_id")
+            continue
         trusted = store.is_trusted(manifest.id)
         if require_trust and not trusted:
             result.skipped_untrusted.append(manifest.id)
