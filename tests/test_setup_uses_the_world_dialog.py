@@ -163,7 +163,7 @@ def test_a_pack_whose_sounds_are_separate_says_where_to_point_them(app, frame):
     assert "ships no sounds of its own" in note and "Sounds folder" in note
 
 
-def test_cancelling_says_the_pack_is_set_up_and_connects_nothing(app, frame):
+def test_cancelling_says_nothing_was_saved_and_connects_nothing(app, frame):
     world = World("Clok", "clok.contrarium.net", 4000)
     _FakeWorldDialog.world = world
 
@@ -176,6 +176,12 @@ def test_cancelling_says_the_pack_is_set_up_and_connects_nothing(app, frame):
     saved_worlds.WorldDialog = _Cancelled
     _finish(frame, world)
     assert frame.opened == [] and frame.saved == []
+    # No world is saved, so the Connect menu doesn't have it: the announcement must not send the
+    # player there. (Whatever installing the pack did before this stays as it was: Cancel
+    # adds nothing to it.)
+    assert frame._packs.calls == []
     assert frame.said == [
-        "Clok is set up. Connect to it any time from the Connect menu."
+        "No world was saved. The Clok soundpack is still installed: set it up again from the "
+        "Soundpacks menu, or turn it on for a saved world in Manage installed soundpacks, "
+        "Control P."
     ]

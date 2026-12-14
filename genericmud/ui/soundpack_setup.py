@@ -121,9 +121,12 @@ class SoundpackSetupMixin:
             on_ok=bind,
         )
         if done.outcome == _CANCELLED:
-            # Cancelling isn't a dead-end: the pack is installed and reachable later.
+            # Cancelling saves no world, so the Connect menu doesn't have it. Both callers only
+            # get here after the pack was installed, so say that, and the two ways back to it.
             self.announce(
-                f"{manifest.name} is set up. Connect to it any time from the Connect menu."
+                f"No world was saved. The {manifest.name} soundpack is still installed: set it up "
+                "again from the Soundpacks menu, or turn it on for a saved world in Manage "
+                "installed soundpacks, Control P."
             )
 
     def _pack_bundles_sounds(self, result) -> bool:
