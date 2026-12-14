@@ -8,6 +8,59 @@ fails the build on purpose.
 
 Entries start at 0.7.1. Earlier releases were tagged before this file existed.
 
+## 0.31.0 — 2026-12-14
+
+**Your own rules and scripts**, from MasterJake00
+
+* In a rule that sends to a script, %1 and ${1} now fill in with what the rule caught. They used
+  to stay as the characters %1, so a rule written for MUSHclient, like
+  `AddTimer("", 0, 0, 6, "put %2 in bucket", ...)`, ran with the marker in it. What the rule
+  caught arrives as a value and is never pasted into the Lua, so nothing the MUD sends can run
+  as code.
+* A world script's EnableTriggerGroup, EnableAliasGroup, EnableTimerGroup and EnableGroup now
+  switch the rules you made yourself in the Automation Manager, and so do EnableTrigger,
+  EnableAlias and EnableTimer by name. They used to switch nothing and say nothing, so an alias
+  that turned the fishing triggers off said "Fishing Disabled!" while they kept firing. They
+  reach your own rules and the ones your scripts made, never a soundpack's, as in MUSHclient.
+  `mud.set_group_enabled` still reaches a soundpack's rules too.
+
+**Soundpacks**, from MasterJake00
+
+* Setting a soundpack up now asks about its world in the same dialog New World uses, so you can
+  save the world without connecting yet, connect without keeping it, or both. OK used to always
+  save and connect. The dialog is called Finish Setting Up for every pack, a MUSHclient pack's
+  trust box is on it, and if you rename the world there the pack goes with the new name.
+  Cancelling saves no world, and says so.
+* Installing or setting up a folder that isn't a soundpack now says what's wrong with it. It
+  used to do nothing at all.
+* A sound a soundpack asks for that isn't there is now reported as missing, instead of a
+  different file with the same name being played. A Clok combat sound the pack doesn't ship
+  used to play an area's ambience, at the combat sound's volume.
+* The diagnostic log now notes when a sound stops, and which sound it was.
+
+**Reading what the MUD sends**, from MasterJake00
+
+* A name a MUD writes as an HTML entity, like C&icirc;wen on Penultimate, now reads as Cîwen on
+  Pueblo and MXP worlds, instead of being spelled out. A MUD's own MXP entity, like &Int; for
+  Intelligence, still reads as the MUD's value.
+
+**The editable command buffer**, from MasterJake00
+
+* A long command in the editable buffer now wraps onto the next line instead of running off the
+  edge. Up and Down move one display line at a time inside it.
+
+**Changed on purpose**
+
+* In a rule that sends to a script, %% before a digit from 1 to 9 is now a literal percent
+  sign, the way MUSHclient writes one. So `string.format("%%5.1f", x)` formats the number, where
+  before it printed %5.1f as text, and `"%%3d"` is how to write the format %3d there. To print
+  the text %5.1f, split it so no digit follows the doubled sign: `"%%" .. "5.1f"`. A % straight
+  after a value, as in `n%2`, is still Lua's remainder, even at the start of the next line, so
+  to start a statement with a capture, put a ; before it.
+* A soundpack can't be installed under the name user or user-rule-script any more, because
+  genericMud files your own rules under those names. Installing one says so, and one installed
+  before won't load, and says why when you connect.
+
 ## 0.30.3 — 2026-11-29
 
 **Soundpacks that keep their own channel history**
