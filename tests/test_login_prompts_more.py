@@ -71,3 +71,35 @@ def test_a_line_ending_in_a_tagged_name_does_not_send_the_login():
 def test_a_spanish_sentence_about_names_does_not_send_the_login():
     lines = ["Tu nombre es importante: elige bien.", "La contraseña: nunca la compartas."]
     assert _feed(lines) == []
+
+
+# --- The Night (TNC): the prompts close with " ]" -----------------------------------------
+
+
+def test_the_nights_account_then_password_prompts_log_in():
+    # The password prompt ends with " ]" rather than a colon, so the name went in and the
+    # password prompt was never recognised. These are the lines the MUD sends, in order.
+    lines = [
+        " If you have forgotten your account name or password, please enter '!' at the "
+        "appropriate prompt ]",
+        " Please enter your account name or 'NEW' to create a new account ]",
+        " Please enter your password ]",
+    ]
+    assert _feed(lines) == ["hero", "secret"]
+
+
+def test_the_nights_password_prompt_from_the_bytes_the_mud_sends(tmp_path):
+    app, sent = _prompts_app(tmp_path)
+    app.on_telnet_event(
+        DataReceived(b"Please enter your account name or 'NEW' to create a new account ]\r\n")
+    )
+    assert sent == ["hero"]
+    app.on_telnet_event(DataReceived(b" Please enter your password ]\r\n"))
+    assert sent == ["hero", "secret"]
+
+
+def test_a_sentence_about_a_password_closed_by_a_bracket_is_not_a_prompt():
+    # A bracket at the end of the line only counts straight after the word "password".
+    assert _feed(
+        ["What is your name?", "See the prompt ] where it says password to change it ]"]
+    ) == ["hero"]

@@ -37,9 +37,11 @@ DEFAULT_USER_PROMPTS = (
 # Anchored password-prompt patterns: the word followed by prompt punctuation, or a bare
 # "Password" line. Deliberately NOT a bare substring, so a sentence mentioning "password"
 # can't cause the credential to be sent. Spanish ("Contraseña:", issue #126) only as a whole
-# line, the same shapes as the bare English one.
+# line, the same shapes as the bare English one. The Night (TNC) ends its prompts with " ]",
+# so a password prompt closed by a square bracket at the end of the line is one too.
 DEFAULT_PASS_PROMPTS = (
     r"pass(?:word|phrase)\s*[:>?]",
+    r"pass(?:word|phrase)\s*\]\s*$",
     r"^\s*pass(?:word|phrase)\s*$",
     r"^\s*contrase(?:ñ|n)a\s*[:>?]?\s*$",
 )
