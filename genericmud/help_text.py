@@ -97,7 +97,10 @@ place earlier or later, and Alt+Shift+1 to Alt+Shift+0 put it straight in a plac
 so. Both moves are in the File menu. On a Mac the numbered keys are left free,
 since Option and a number types characters there. Out of the box only the tab
 you're on speaks — the others keep playing quietly, triggers and all; View menu,
-Silence other worlds, lets them all speak. View menu, World name in the window
+Silence other worlds, lets them all speak. A world's details can also keep that
+one world quiet while another is in front, even when the others may speak:
+Quiet while another world is in front. /quiet turns that setting on or off and
+says what it is now. View menu, World name in the window
 title, puts the world you're in into the window's title.
 
 Making it talk your way:
@@ -544,4 +547,5 @@ Alt+Shift+L       Log this session to a file
 Alt+Shift+D       Speak the diagnostic log location and summary
 /logs             Where the log files are: world logs, and diagnostics
 /secure           Switch this world to the encrypted port the game advertised
+/quiet            Toggle quiet while another world is in front
 """

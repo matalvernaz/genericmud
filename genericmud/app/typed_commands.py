@@ -27,7 +27,8 @@ class TypedCommandsMixin:
     Writes: _client_error_spoken, _dispatch_depth, _last_input, _mxp_login_armed.
 
     Reads: _diag, _input_masked, _login, _post, _send, _user_aliases, _user_triggers, autoretype,
-    buffer, command_separator, echo_input, engine, hub, log_commands, map, nav, voice.
+    buffer, command_separator, echo_input, engine, hub, log_commands, map, nav, pack_window,
+    voice.
 
     Calls: _speak_system, links (_activate_link_at, _follow_link), autologin (_dispatch_secret),
     mud_data (_use_secure_port), mud_packs (_pack_command), key_actions (_handle_find,
@@ -214,9 +215,19 @@ class TypedCommandsMixin:
             self._use_secure_port()
         elif verb == "pack":
             self._pack_command(rest)
+        elif verb == "quiet":
+            self._toggle_quiet()
         else:
             return False  # unknown /verb -> let the MUD have it (some use slash commands)
         return True
+
+    def _toggle_quiet(self) -> None:
+        """Toggle this world's quiet-while-unfocused setting; the window saves and says it."""
+        hook = getattr(self.pack_window, "toggle_quiet_when_unfocused", None)
+        if hook is None or not hook():
+            self._speak_system(
+                "Change Quiet while another world is in front in this world's details."
+            )
 
     def _user_rules(self, kind: str) -> dict[str, str]:
         return self._user_aliases if kind == "alias" else self._user_triggers

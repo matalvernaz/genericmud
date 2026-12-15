@@ -124,6 +124,31 @@ def test_world_dialog_offers_keeping_soundpack_notes_in_the_log(frame):
         fresh.Destroy()
 
 
+def test_world_dialog_offers_staying_quiet_while_another_world_is_in_front(frame):
+    from genericmud.ui.world_dialog import WorldDialog
+
+    dialog = WorldDialog(
+        frame, World("Empire", "empire.example", 4000, mute_when_unfocused=True)
+    )
+    try:
+        assert dialog._mute_when_unfocused.GetLabel() == "&Quiet while another world is in front"
+        assert dialog._mute_when_unfocused.GetName() == "Quiet while another world is in front"
+        assert dialog._mute_when_unfocused.GetValue() is True
+        dialog._mute_when_unfocused.SetValue(False)
+        _accept(dialog)
+        assert dialog.get_world().mute_when_unfocused is False
+    finally:
+        dialog.Destroy()
+
+    fresh = WorldDialog(frame, World("Local", "127.0.0.1", 4000))
+    try:
+        assert fresh._mute_when_unfocused.GetValue() is False
+        _accept(fresh)
+        assert fresh.get_world().mute_when_unfocused is False
+    finally:
+        fresh.Destroy()
+
+
 def test_world_dialog_label_precedes_the_encoding_choice(frame):
     # NVDA names a control from the StaticText created immediately before it.
     from genericmud.ui.world_dialog import WorldDialog
@@ -1082,6 +1107,7 @@ def test_editing_a_world_changes_its_open_tab_at_once(frame, monkeypatch):
             "W", "new.example", 4000, encoding="cp1251", sounds="C:/sounds",
             command_separator="|", log_commands=False, echo_input=True, download_sounds=False,
             connect_method="prompts", post_connect_commands="look\nscore", mxp=False,
+            mute_when_unfocused=True,
         )
         panel.apply_world_settings(edited)
         loop.run_until_complete(asyncio.sleep(0.01))
@@ -1102,8 +1128,48 @@ def test_editing_a_world_changes_its_open_tab_at_once(frame, monkeypatch):
         assert (panel.world.encoding, panel.world.sounds) == ("auto", None)
         assert panel.world.command_separator == "|" and not panel.world.log_commands
         assert panel.world.echo_input is True
+        assert panel.world.mute_when_unfocused is True
     finally:
         panel.app = None
+        panel.Destroy()
+        loop.run_until_complete(asyncio.sleep(0.01))
+        loop.close()
+
+
+def test_saving_a_world_mutes_its_open_tab_at_once(frame, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from genericmud.ui import session_panel
+    from genericmud.ui.main_window import GenericMudFrame
+
+    async def no_session(_panel):
+        return None
+
+    monkeypatch.setattr(session_panel.SessionPanel, "_start", no_session)
+    loop = asyncio.new_event_loop()
+    panel = session_panel.SessionPanel(frame, loop, {}, World("W", "w.example", 23))
+    updated: list[bool] = []
+
+    class _Book:
+        def GetPageCount(self) -> int:
+            return 1
+
+        def GetPage(self, _index: int):
+            return panel
+
+    fake = SimpleNamespace(
+        book=_Book(),
+        _update_title=lambda: None,
+        _update_active=lambda: updated.append(True),
+    )
+    try:
+        GenericMudFrame._apply_to_open_tabs(
+            fake, "W", World("W", "w.example", 23, mute_when_unfocused=True)
+        )
+        assert panel.world.mute_when_unfocused is True
+        assert updated == [True]
+    finally:
         panel.Destroy()
         loop.run_until_complete(asyncio.sleep(0.01))
         loop.close()

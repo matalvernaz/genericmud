@@ -94,9 +94,9 @@ They are read together on purpose: a tab can never end up reaching a new host
 with the old encoding. The sounds folder is the exception — packs load when a tab
 starts, so a new one needs a new tab.
 
-A world's details also hold its **command separator**, **logging**, **login**
-and **images address** settings, described below. Changes to those apply
-straight away, even to an open tab.
+A world's details also hold its **command separator**, **logging**, **login**,
+**speech** and **images address** settings, described below. Changes to those
+apply straight away, even to an open tab.
 
 **`/secure`** takes up the encrypted port a game advertised when you connected. Games often
 keep a secure port that they never mention: they announce it over MSSP, one of the status
@@ -310,7 +310,11 @@ rather than just `genericMud`. It's off until you ask for it.
   looking at speaks. Turn it off and every open world speaks, so with nine worlds
   open you hear all nine instead of one — each of them still respects background
   silence and Ctrl+M. They share one voice, though: nothing says which world a
-  line came from, and with Ctrl+I on, a busy world cuts the others off.
+  line came from, and with Ctrl+I on, a busy world cuts the others off. To make
+  one world the exception, tick **Quiet while another world is in front** in its
+  details: with the menu setting off, that world stays quiet until its tab is in
+  front while the rest still speak. Type `/quiet` to turn that setting on or off
+  for the world you're in; it says the new state in the output and aloud.
 - **Ctrl+M** turns self-voice off entirely so you can read the output box with
   your screen reader's own commands instead.
 - **Esc** or **F11** shuts the voice up right now. **Shift+F11** stops every
@@ -1078,8 +1082,8 @@ View, **Alt+H** Help.
 
 Typed commands: `.3n2e` and `..3n2e` walk a route, `n;n;look` sends several
 commands, and `/goto`, `/label`, `/map`, `/alias`, `/trigger`, `/aliases`,
-`/triggers`, `/unalias`, `/untrigger` and `/to` are described in the sections
-above.
+`/triggers`, `/unalias`, `/untrigger`, `/quiet` and `/to` are described in the
+sections above.
 
 ## When something goes wrong
 

@@ -743,5 +743,14 @@ class GenericMudFrame(SavedWorldsMixin, SoundpackSetupMixin, SelfUpdateMixin, wx
         # still obeys self-voice and background silence, so the two settings compose.
         every_world = not self._prefs.silence_other_worlds
         for i in range(self.book.GetPageCount()):
-            speaks = (i == selected or every_world) and self._self_voice and audible
-            self.book.GetPage(i).set_active(speaks)
+            page = self.book.GetPage(i)
+            # A world can ask to stay quiet when another tab is in front. That only has an
+            # effect while every open world would otherwise speak; in front it always speaks.
+            world = getattr(page, "world", None)
+            quiet = bool(getattr(world, "mute_when_unfocused", False))
+            speaks = (
+                (i == selected or (every_world and not quiet))
+                and self._self_voice
+                and audible
+            )
+            page.set_active(speaks)

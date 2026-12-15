@@ -207,10 +207,10 @@ class SessionPanel(
             self._loop.call_soon_threadsafe(self.app.rename_world, name)
 
     def apply_world_settings(self, world: World) -> None:  # UI thread
-        """Take a world's edited stacking, logging, echo, login, MXP and sound downloads now. How
-        the tab connects (host, port, TLS, encoding, sounds) stays as it opened, so a reconnect
-        from this tab doesn't reach a new host with the old encoding; those apply when the world
-        is opened again."""
+        """Take a world's edited stacking, logging, echo, login, MXP, sound downloads and
+        quiet-while-unfocused setting now. How the tab connects (host, port, TLS, encoding,
+        sounds) stays as it opened, so a reconnect from this tab doesn't reach a new host
+        with the old encoding; those apply when the world is opened again."""
         self.world = replace(
             self.world,
             command_stacking=world.command_stacking,
@@ -219,6 +219,7 @@ class SessionPanel(
             log_files=world.log_files,
             log_commands=world.log_commands,
             echo_input=world.echo_input,
+            mute_when_unfocused=world.mute_when_unfocused,
             connect_method=world.connect_method,
             post_connect_commands=world.post_connect_commands,
             mxp=world.mxp,

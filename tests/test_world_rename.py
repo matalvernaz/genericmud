@@ -52,6 +52,7 @@ def _frame(panels: list[_Panel], saved: list[World]):
     frame.said = []
     frame.announce = frame.said.append
     frame._update_title = lambda: None
+    frame._update_active = lambda: None
     frame._save_world = lambda world, replacing=None: (
         frame.saved_calls.append((world, replacing)) or True
     )

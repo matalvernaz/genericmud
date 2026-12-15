@@ -339,12 +339,13 @@ class SavedWorldsMixin:
 
     def _apply_to_open_tabs(self, name: str, world: World) -> None:
         """An edited world's command stacking and logging take effect in its open tabs at
-        once; the rest (host, encoding, sounds) when it next connects. A rename lands in the
-        window title straight away too."""
+        once, and a speech change takes effect at once too; the rest (host, encoding, sounds)
+        when it next connects. A rename lands in the window title straight away too."""
         for index in range(self.book.GetPageCount()):
             panel = self.book.GetPage(index)
             if isinstance(panel, SessionPanel) and panel.world.name.casefold() == name.casefold():
                 panel.apply_world_settings(world)
+        self._update_active()
         self._update_title()
 
     def _save_world(self, world: World, *, replacing: str | None = None) -> bool:
