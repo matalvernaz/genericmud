@@ -8,6 +8,43 @@ fails the build on purpose.
 
 Entries start at 0.7.1. Earlier releases were tagged before this file existed.
 
+## 0.32.0 — 2026-12-14
+
+**genericMud packs**
+
+* A MUD can now give you its own genericMud pack: the zip File, Export This World makes, with
+  the triggers, aliases, keys, sounds and scripts it wants you to have. Add one from Browse
+  soundpacks online, where its client says genericMud, or with Install file in Manage installed
+  soundpacks. Either way you're asked which world it goes with, in the Finish Setting Up dialog.
+* A MUD that knows genericMud can offer you its pack while you play. You hear something like
+  "Crisol offers its genericMud pack, version 3", and type /pack yes to add it or /pack no to
+  turn that version down. Nothing is downloaded until you say yes, and you're asked again when
+  the MUD has a new version.
+* A pack sits beside your own rules instead of mixing in with them. Where the pack and your own
+  rules use the same key, alias or timer name, yours wins. A pack switches only its own rules,
+  can't reach your other open worlds, and can't put a genericMud command in your command box.
+  Export This World leaves it out.
+* A new version is only kept if every open tab of that world can run it. If one can't, the old
+  version goes back and you're told why.
+* /pack says which pack a world has and where it came from. /pack off, /pack on and /pack remove
+  switch it off and on or take it out, in every open tab of that world. /pack never stops a
+  MUD's offers for that world, and /pack offers on brings them back.
+* Packs work in the native window only. The web window keeps no saved worlds, so it passes a
+  MUD's offer over.
+* Running a MUD? "Offering your MUD's pack" in the README says how to offer yours, over GMCP
+  Client.GUI, the message Mudlet's players get their packages through.
+
+**Changed on purpose**
+
+* New World and soundpack setup no longer connect when a save you asked for didn't happen, say
+  because you kept the saved world it would have replaced. They used to connect anyway, to a
+  world you'd just been told wasn't saved.
+* /pack is now a genericMud command, so typing /pack no longer goes to the MUD.
+* Setting up a genericMud pack's unzipped folder as a soundpack is refused, and you're told to
+  install its zip instead, which keeps it beside your own rules.
+* The soundpack conflict report says "your own rules" and "this world's MUD pack" where it used
+  to say "user".
+
 ## 0.31.0 — 2026-12-14
 
 **Your own rules and scripts**, from MasterJake00
