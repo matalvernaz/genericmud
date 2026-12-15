@@ -30,6 +30,7 @@ import random
 import re
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.error import HTTPError
@@ -588,7 +589,11 @@ class MushclientPack:
         full_stdlib: bool = False,
         player_scripts: bool = False,
         log_notes: bool = False,
+        world_rules: Callable[[str], bool] = players_own,
     ) -> None:
+        # Whose rules a switch from this state's world script reaches, when the name isn't one of
+        # its own: the player's (the world's own scripting), or a world's MUD pack's own rules.
+        self._world_rules = world_rules
         # The world's own scripting space rather than a soundpack: its notes are the player's.
         self._player_scripts = player_scripts
         # MUSHclient's Log Notes, off until a world asks for it: whether this pack's Note also
@@ -1786,9 +1791,7 @@ class MushclientPack:
             "GetClipboard": lambda *_a: self._window().get_clipboard(),
             "GetCommand": lambda *_a: self._window().get_command(),
             "SetCommand": self._set_command,
-            "PasteCommand": lambda text="", *_a: self._window().paste_command(
-                _dialog_text(text)
-            ),
+            "PasteCommand": self._paste_command,
             "SetCommandSelection": self._set_command_selection,
             "OpenBrowser": self._open_browser,
             "AppendToNotepad": titled(
@@ -2298,9 +2301,27 @@ class MushclientPack:
 
     def _set_command(self, text: object = "", *_args: object) -> int:
         """MUSHclient ``SetCommand``: fills the command box only when it's empty."""
-        if self._window().set_command(_dialog_text(text)):
+        text = _dialog_text(text)
+        if self._typed_text_refused(text):
+            return ERROR_CODES["eBadParameter"]
+        if self._window().set_command(text):
             return E_OK
         return ERROR_CODES["eCommandNotEmpty"]
+
+    def _paste_command(self, text: object = "", *_args: object) -> object:
+        """MUSHclient ``PasteCommand``: puts text in the command box at the cursor."""
+        text = _dialog_text(text)
+        if self._typed_text_refused(text):
+            return ""
+        return self._window().paste_command(text)
+
+    def _typed_text_refused(self, text: str) -> bool:
+        """Whether a world's MUD pack may not put ``text`` in the command box (said once)."""
+        refusal = self._api.typed_text_refusal(text)
+        if refusal is None:
+            return False
+        self._api.refuse_typed_text(refusal)
+        return True
 
     def _set_command_selection(self, first: object = 1, last: object = -1, *_args) -> int:
         number = _to_float(last)
@@ -2653,7 +2674,7 @@ class MushclientPack:
             # The world's own timer of that name, as EnableTrigger/EnableAlias reach its rules.
             if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:
                 if self._api.set_enabled(
-                    str(name or ""), _lua_flag(enabled), kind="timer", owned=players_own
+                    str(name or ""), _lua_flag(enabled), kind="timer", owned=self._world_rules
                 ):
                     return E_OK
             return E_TIMER_NOT_FOUND
@@ -2695,7 +2716,7 @@ class MushclientPack:
         count = len(timers)
         if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:  # the world's own too
             count += self._api.set_group_enabled(
-                str(group or ""), flag, kind="timer", owned=players_own
+                str(group or ""), flag, kind="timer", owned=self._world_rules
             )
         return count
 
@@ -3668,7 +3689,7 @@ class MushclientPack:
             # switches have, and the reason EnableTrigger works in a MUSHclient world script.
             if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:
                 if self._api.set_enabled(
-                    str(name or ""), _lua_flag(enabled), kind=kind, owned=players_own
+                    str(name or ""), _lua_flag(enabled), kind=kind, owned=self._world_rules
                 ):
                     return E_OK
             return self._not_found(kind)
@@ -3698,7 +3719,7 @@ class MushclientPack:
             self._set_rule_enabled(rule, flag)
         count = len(rules)
         if self._player_scripts and self._current_plugin == _WORLD_PLUGIN:
-            count += self._api.set_group_enabled(name, flag, kind=kind, owned=players_own)
+            count += self._api.set_group_enabled(name, flag, kind=kind, owned=self._world_rules)
         return count
 
     def _enable_trigger_group(

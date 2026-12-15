@@ -38,6 +38,68 @@ from genericmud.scripting.user_scripts import (
 
 WORLD_META_FILENAME = "world.json"
 _MAX_IMPORT_NAME_TRIES = 100  # "name-2".."name-100" before giving up on a unique dir
+# A world.json is a few hundred bytes. The cap is on what is read to decide whether a folder
+# is a shared world at all, so a zip can't make that check read something huge.
+_MAX_META_BYTES = 64 * 1024
+
+
+def read_world_meta(root: Path) -> dict:
+    """The connection details in ``root``'s world.json, read within a size cap.
+
+    Raises ValueError, saying why, when there is no world.json there, when it is too big or
+    not a JSON object, or when it doesn't name a world and the host to connect to.
+    """
+    meta_path = Path(root) / WORLD_META_FILENAME
+    try:
+        if meta_path.is_symlink() or not meta_path.is_file():
+            raise ValueError("there is no world.json")
+        if meta_path.stat().st_size > _MAX_META_BYTES:
+            raise ValueError("its world.json is too big to be one")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise ValueError(f"its world.json can't be read: {error}") from error
+    except UnicodeDecodeError as error:
+        raise ValueError("its world.json isn't text") from error
+    except json.JSONDecodeError as error:
+        raise ValueError(f"its world.json isn't valid: {error}") from error
+    if not isinstance(meta, dict):
+        raise ValueError("its world.json isn't a set of connection details")
+    name, host = meta.get("name"), meta.get("host")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("its world.json names no world")
+    if not isinstance(host, str) or not host.strip():
+        raise ValueError("its world.json names no host to connect to")
+    return meta
+
+
+def is_shared_world(root: Path) -> bool:
+    """Whether ``root`` holds a shared world: a world.json naming a world and its host."""
+    try:
+        read_world_meta(root)
+    except ValueError:
+        return False
+    return True
+
+
+def world_from_meta(meta: dict, name: str | None = None) -> World:
+    """The World a world.json describes, under ``name`` when given.
+
+    Anything missing or unusable becomes what a new world starts with, as World's own checks
+    decide: an older zip, or one written by hand, still works.
+    """
+    try:
+        port = parse_port(meta.get("port") or 23)
+    except ValueError:
+        port = 23
+    return World(
+        name=name or str(meta.get("name") or "").strip(),
+        host=str(meta.get("host") or "").strip(),
+        port=port, tls=meta.get("tls") is True,
+        encoding=normalize_encoding(meta.get("encoding")),
+        connect_method=meta.get("connect_method"),
+        command_stacking=meta.get("command_stacking") is not False,
+        command_separator=meta.get("command_separator"),
+    )
 
 
 def export_world(world: World, pack_dir: Path | None, dest: Path) -> int:
@@ -91,15 +153,11 @@ def import_world(zip_path: Path, userpacks_root: Path) -> World:
     with tempfile.TemporaryDirectory(prefix="genericmud-import-") as scratch:
         staging = Path(scratch) / "unpacked"
         extract_pack(zip_path, staging)
-        meta_path = staging / WORLD_META_FILENAME
         try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as error:
+            meta = read_world_meta(staging)
+        except ValueError as error:
             raise ValueError(f"not a shared world zip: {error}") from error
-        name = str(meta.get("name") or "").strip()
-        host = str(meta.get("host") or "").strip()
-        if not name or not host:
-            raise ValueError("not a shared world zip: missing name or host")
+        name = str(meta["name"]).strip()
 
         target, name = _unique_pack_dir(Path(userpacks_root), name)
         target.mkdir(parents=True)
@@ -126,19 +184,7 @@ def import_world(zip_path: Path, userpacks_root: Path) -> World:
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(path, dest)
 
-    try:
-        port = parse_port(meta.get("port") or 23)
-    except ValueError:
-        port = 23
-    # Anything missing or unusable becomes what a new world starts with, as World's own
-    # checks decide: an older zip, or one written by hand, still imports.
-    return World(
-        name=name, host=host, port=port, tls=meta.get("tls") is True,
-        encoding=normalize_encoding(meta.get("encoding")),
-        connect_method=meta.get("connect_method"),
-        command_stacking=meta.get("command_stacking") is not False,
-        command_separator=meta.get("command_separator"),
-    )
+    return world_from_meta(meta, name)
 
 
 def login_method_refusal(

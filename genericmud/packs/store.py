@@ -26,6 +26,18 @@ from genericmud.automation.owners import RESERVED_PACK_IDS
 from genericmud.config.atomic import atomic_write_text
 from genericmud.packs.manifest import CODE_EXEC_DIALECTS, PackManifest, load_manifest, slugify
 
+# A genericMud pack (the zip Export a World writes) goes with a world, beside the player's own
+# rules (packs/mud_pack.py), never in the soundpack store: its scripts folder would otherwise
+# install as a Lua pack that never loads its rules.
+GENERICMUD_FOLDER_REFUSAL = (
+    "This folder is a genericMud pack. Install its zip with Manage soundpacks, Install file, "
+    "or get it from the soundpack list."
+)
+GENERICMUD_ZIP_REFUSAL = (
+    "This zip is a genericMud pack, which goes with a world rather than in the soundpack "
+    "store. Add it with Manage soundpacks, Install file, or get it from the soundpack list."
+)
+
 
 class PackError(RuntimeError):
     """Base for pack-store failures."""
@@ -94,12 +106,21 @@ class PackStore:
             "origin": origin, "pack_id": pack_id,
         }
         if source.is_file() and source.suffix.lower() == ".zip":
+            from genericmud.packs.mud_pack import is_genericmud_pack_zip  # imports this module
+
+            if is_genericmud_pack_zip(source):
+                raise PackError(GENERICMUD_ZIP_REFUSAL)
             with tempfile.TemporaryDirectory() as tmp:
                 try:
                     extract_pack(source, tmp)
                 except zipfile.BadZipFile as exc:
                     raise PackError(f"not a valid zip: {source} ({exc})") from exc
                 return self._install_from(_pack_root(Path(tmp)), **opts)
+        if source.is_dir() and not (source / "pack.toml").is_file():
+            from genericmud.packs.mud_pack import is_genericmud_pack  # imports this module
+
+            if is_genericmud_pack(source):
+                raise PackError(GENERICMUD_FOLDER_REFUSAL)
         return self._install_from(source, **opts)
 
     def _install_from(

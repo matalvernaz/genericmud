@@ -142,6 +142,19 @@ The zip carries the login method and command stacking, never the login itself.
 An imported world that replaces a saved one, or whose name already has a saved
 login, starts on No auto-connect.
 
+genericMud packs:
+A genericMud pack is a MUD's own Export This World zip, kept beside your own rules.
+Add one from Browse soundpacks online, or Manage soundpacks, Install file.
+A MUD that knows genericMud can offer its pack after you log in.
+Type /pack yes to add the offered pack, or /pack no to stop being asked about that version.
+Nothing is downloaded until you say yes.
+Where a pack and your own rules use the same key or alias, yours wins.
+A pack switches only its own rules, and can't reach your other open worlds.
+If a new version won't load, the old one keeps running.
+Type /pack to hear which pack this world has and whether it's on.
+Import a World is different: it makes the zip's rules your own.
+Packs work in the native window only, since the web window keeps no saved worlds.
+
 The full shortcut list is under Help, Keyboard Shortcuts.
 """
 
@@ -509,6 +522,11 @@ Alt+M             Read this room and where its exits lead
 Tools:
 Ctrl+P            Manage soundpacks
 /update           Install soundpack updates for this world
+/pack             Say which genericMud pack this world has
+/pack yes, no     Add the pack the MUD offers, or turn that version down
+/pack never       Stop the MUD's pack offers; /pack offers on brings them back
+/pack off, on     Switch this world's pack off or on, in every open tab
+/pack remove      Take this world's pack out
 Ctrl+B            Open the Automation Manager
 Ctrl+Shift+V      List the MUD's variables and script values
 Ctrl+Shift+B      Browse soundpacks online

@@ -18,6 +18,7 @@ from genericmud.app.incoming_text import IncomingTextMixin
 from genericmud.app.key_actions import KeyActionsMixin
 from genericmud.app.links import LinksMixin
 from genericmud.app.mud_data import MudDataMixin
+from genericmud.app.mud_packs import MudPacksMixin
 from genericmud.app.server_media import ServerMediaMixin
 from genericmud.app.session_log import SessionLogMixin
 from genericmud.app.sink import AppSink
@@ -39,8 +40,8 @@ from genericmud.logpaths import world_log_dir
 from genericmud.mapping import RoomMap
 from genericmud.model.buffer import Buffer, Link
 from genericmud.navigation import Navigator, SafeWalk
-from genericmud.packs import ActivationResult, PackStore
-from genericmud.packs.pack_updates import PackUpdates
+from genericmud.packs import ActivationResult, PackStore, mud_pack, vault
+from genericmud.packs.pack_updates import PackUpdates, run_in_thread
 from genericmud.protocol.charset import AUTO, ServerTextCodec
 from genericmud.protocol.mxp import MxpParser
 from genericmud.protocol.pueblo import PuebloParser
@@ -94,6 +95,7 @@ class EngineApp(
     AutologinMixin,
     SoundpacksMixin,
     WorldFilesMixin,
+    MudPacksMixin,
     SessionLogMixin,
 ):
     def __init__(
@@ -304,6 +306,20 @@ class EngineApp(
         self._save_scheduled = False  # a pack's SaveState is waiting to be written
         self._user_script_runtimes: list[user_scripts.LoadedUserScript] = []
         self._user_script_generation = 0
+        # This world's MUD pack (mud_packs.py): its loaded scripts and their generation, the
+        # runner its rules' "send to script" uses, and whether it is off for this session
+        # because neither it nor the pack it replaced would load.
+        self._mud_pack_runtimes: list[user_scripts.LoadedUserScript] = []
+        self._mud_pack_generation = 0
+        self._mud_pack_rules_runner = None
+        self._mud_pack_failed = False
+        # The MUD's offer of its pack waiting for /pack yes or no, and whether this session has
+        # heard one: only the first is spoken, so a MUD can't repeat it to swap what yes gets.
+        self._mud_pack_offer: mud_pack.Offer | None = None
+        self._mud_pack_offer_heard = False
+        # How the offered pack is fetched and where; tests hand in their own.
+        self._mud_pack_download = vault.download
+        self._mud_pack_runner = run_in_thread
         self._msdp_offered = False  # server sent WILL MSDP (replayed to late-loading packs)
         self._input_masked = False  # server WILL ECHO (password entry): don't log/store input
         self._clock = clock or time.monotonic
@@ -401,6 +417,9 @@ class EngineApp(
         # launch silently reset them to defaults.
         self._restore_pack_vars()
         self._load_map()  # this world's room graph, if one has been built before
+        # The world's MUD pack, then the player's own rules and scripts. Theirs win whatever the
+        # order: a pack's rules go after theirs and its keys only count where theirs don't.
+        self.load_mud_pack_at_connect()
         self.reload_user_rules()  # field-based automation loads alongside installed packs
         self.reload_user_scripts()
         result = self.activate_packs(world)
@@ -447,6 +466,7 @@ class EngineApp(
         self.engine.cancel_timers()  # cancel pending pack timers so none fire post-close
         self._persist_pack_vars()
         self._save_map()
+        self._leave_open_sessions()
         if self.hub is not None and self.name:
             self.hub.unregister(self.name, self._dispatch_remote)
         if self.logger is not None:

@@ -88,6 +88,7 @@ class SavedWorldsMixin:
         replacing: str | None = None,
         prefill_login: bool = True,
         on_ok: Callable[[World, bool], None] | None = None,
+        before_connect: Callable[[World, bool], bool] | None = None,
     ) -> _WorldDialogDone:
         """Show the world dialog and do what it was told: save, connect, or both.
 
@@ -96,6 +97,14 @@ class SavedWorldsMixin:
         and gets the same fields, the same "When I press OK" choice and the same announcements.
         ``on_ok(world, trusted)`` runs after OK and before anything is saved or connected, which
         is where a caller that owns a soundpack enables and trusts it in time for the session.
+
+        A save that was asked for and didn't happen (the player kept the saved world it would
+        have replaced, or the file couldn't be written) stops there: connecting anyway would
+        open a world the player was just told wasn't saved.
+
+        ``before_connect(world, saved)`` runs once the save is done (or at once when the player
+        didn't ask for one) and before the session opens: a genericMud pack goes in the world's
+        folder there, under the name the world ended up with. False stops, and it has said why.
         """
         dialog = WorldDialog(
             self,
@@ -115,15 +124,17 @@ class SavedWorldsMixin:
             world = dialog.get_world()
             if on_ok is not None:
                 on_ok(world, dialog.should_trust())
-            saved = True
-            if dialog.should_save():
-                saved = self._save_world(world, replacing=replacing)
+            saving = dialog.should_save()
+            if saving and not self._save_world(world, replacing=replacing):
+                return _WorldDialogDone(_CANCELLED, world)
+            if before_connect is not None and not before_connect(world, saving):
+                return _WorldDialogDone(_SAVED if saving else _CANCELLED, world)
             if not dialog.should_connect():
-                if saved:
+                if saving:
                     self.announce(
                         f"{world.name} saved. Press Control O when you want to connect to it."
                     )
-                return _WorldDialogDone(_SAVED if saved else _CANCELLED, world)
+                return _WorldDialogDone(_SAVED if saving else _CANCELLED, world)
             self.open_session(world)
             return _WorldDialogDone(_CONNECTED, world)
         finally:

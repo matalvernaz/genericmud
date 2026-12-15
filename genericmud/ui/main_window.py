@@ -674,7 +674,7 @@ class GenericMudFrame(SavedWorldsMixin, SoundpackSetupMixin, SelfUpdateMixin, wx
     def _on_manage_packs(self, _event: wx.CommandEvent) -> None:
         dialog = PackManagerDialog(
             self, self._packs, load_worlds(), self._active_world_name(), self._diag,
-            announce=self.announce,
+            announce=self.announce, add_mud_pack=self.add_mud_pack_file,
         )
         dialog.ShowModal()
         dialog.Destroy()

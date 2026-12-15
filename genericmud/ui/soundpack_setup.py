@@ -5,17 +5,47 @@ A set-up pack's world is confirmed in the world dialog before anything connects.
 
 from __future__ import annotations
 
+import concurrent.futures
+import shutil
+import tempfile
 import traceback
+from pathlib import Path
 
 import wx
 
+from genericmud.app.mud_packs import install_ready_pack, prepare_pack
+from genericmud.app.world_files import resolve_world_path
 from genericmud.config.worlds import World, load_worlds
-from genericmud.packs import detect_entry, entry_problem, setup_pack
+from genericmud.packs import detect_entry, entry_problem, mud_pack, setup_pack
 from genericmud.packs.manifest import CODE_EXEC_DIALECTS
+from genericmud.packs.store import GENERICMUD_FOLDER_REFUSAL
 from genericmud.ui.saved_worlds import _CANCELLED
 from genericmud.ui.soundpack_browser import VaultBrowserDialog
 
 _PACK_SOUND_SUFFIXES = frozenset({".wav", ".ogg", ".mp3", ".flac"})  # bundled-audio detection
+# How long the window waits for the open tabs to take a genericMud pack before giving up.
+_MUD_PACK_INSTALL_TIMEOUT_S = 15.0
+
+
+def _world_folder(userpacks: Path, name: str, saved: list[World]) -> Path:
+    """The folder world ``name`` keeps its rules and pack in: where its session looks, an
+    older build's folder included (see world_files.resolve_world_path)."""
+    return resolve_world_path(userpacks, name, lambda: [world.name for world in saved])
+
+
+def _held_by_another_server(world: World, userpacks: Path) -> bool:
+    """Whether a saved world on another server keeps its rules in the folder this name uses.
+
+    Connecting without saving leaves that saved world as it is, so its folder is still its own:
+    a pack put there would run whenever the player plays that other world.
+    """
+    saved = load_worlds()
+    folder = str(_world_folder(userpacks, world.name, saved)).casefold()
+    return any(
+        str(_world_folder(userpacks, other.name, saved)).casefold() == folder
+        and (other.host, other.port) != (world.host, world.port)
+        for other in saved
+    )
 
 
 def _saved_on_same_server(world: World) -> bool:
@@ -41,6 +71,10 @@ class SoundpackSetupMixin:
             if dialog.ShowModal() != wx.ID_OK:
                 return
             folder = dialog.GetPath()
+        if mud_pack.is_genericmud_pack(Path(folder)):
+            # Its scripts folder looks like a Lua pack's, so it would half-install as one.
+            wx.MessageBox(GENERICMUD_FOLDER_REFUSAL, "Set up a soundpack", wx.OK | wx.ICON_ERROR)
+            return
         entry = detect_entry(folder)
         if entry is None:
             wx.MessageBox(
@@ -83,6 +117,9 @@ class SoundpackSetupMixin:
         pack is enabled and trusted from ``on_ok``, which runs before anything is saved or the
         session opens, so the session the player asks for already has its sounds.
         """
+        if isinstance(result, mud_pack.ReadyPack):
+            self._finish_mud_pack_setup(result)
+            return
         manifest, world = result.manifest, result.world
         bundle_note = f"The {world.name if world else manifest.name} soundpack is installed"
         if world is None:
@@ -128,6 +165,108 @@ class SoundpackSetupMixin:
                 "again from the Soundpacks menu, or turn it on for a saved world in Manage "
                 "installed soundpacks, Control P."
             )
+
+    def add_mud_pack_file(self, path: str) -> None:
+        """Add a genericMud pack zip from the disk (Manage soundpacks, Install file)."""
+        scratch = Path(tempfile.mkdtemp(prefix="genericmud-pack-"))
+        try:
+            ready = prepare_pack(Path(path), scratch, url="", version="", via="file")
+        except Exception as error:  # noqa: BLE001 - any refusal is said, not dropped
+            shutil.rmtree(scratch, ignore_errors=True)
+            if self._diag is not None:
+                self._diag.event("mud_pack.file_refused", source=path, error=repr(error))
+            wx.MessageBox(
+                f"This pack can't be added: {error}", "Add a genericMud pack",
+                wx.OK | wx.ICON_ERROR,
+            )
+            return
+        self._finish_mud_pack_setup(ready)
+
+    def _finish_mud_pack_setup(self, ready: mud_pack.ReadyPack) -> None:
+        """Ask which world a genericMud pack goes with, then put it in that world's folder.
+
+        The pack is put in place by the world dialog's before_connect, once the world has the
+        name it ends up with, and before its session opens, so the session loads it. Tabs of
+        that world that are already open load it too.
+        """
+        world = ready.world()
+        added: list[str] = []
+
+        def put_in_place(chosen: World, saved: bool) -> bool:
+            userpacks = Path(self._packs.root).parent / "userpacks"
+            if not saved and _held_by_another_server(chosen, userpacks):
+                self.announce(
+                    f"{chosen.name} is the name of a saved world on another server, so its pack "
+                    "wasn't added. Save this world, or give it another name, to add the pack."
+                )
+                return False
+            world_dir = _world_folder(userpacks, chosen.name, load_worlds())
+            refusal = self._install_mud_pack(ready, world_dir)
+            if refusal is not None:
+                if self._diag is not None:
+                    self._diag.event("mud_pack.add_failed", world=chosen.name, error=refusal)
+                what = f"{chosen.name} saved, but its" if saved else f"{chosen.name}'s"
+                self.announce(f"{what} pack wasn't added: {refusal}")
+                return False
+            added.append(chosen.name)
+            self.announce(f"{chosen.name}'s genericMud pack is added.")
+            return True
+
+        try:
+            done = self._show_world_dialog(
+                show_connect=True,
+                initial=world,
+                title="Finish Setting Up",
+                note=(
+                    f"The {world.name} genericMud pack is ready. Its keys, triggers and scripts "
+                    "go with this world, beside your own rules, and run whenever you play it."
+                ),
+                replacing=world.name,
+                prefill_login=_saved_on_same_server(world),
+                before_connect=put_in_place,
+            )
+        finally:
+            ready.discard()
+        if done.world is None:  # cancelled in the dialog: nothing else has been said
+            self.announce(f"No world was saved, and the {world.name} pack wasn't added.")
+
+    def _install_mud_pack(self, ready: mud_pack.ReadyPack, world_dir: Path) -> str | None:
+        """Put a pack in a world's folder on the session loop, and wait; None, or why not.
+
+        On the loop because open tabs of that world load it there, and it is only kept if they
+        all can (see app.mud_packs.install_and_load). A wait that runs out before the job has
+        started cancels it, so nothing is changed behind a "wasn't added".
+        """
+        lock = mud_pack.world_lock(world_dir)
+        if not lock.acquire(blocking=False):
+            return "that world's pack is being changed in an open tab right now"
+        answer: concurrent.futures.Future = concurrent.futures.Future()
+
+        def job() -> None:
+            if not answer.set_running_or_notify_cancel():
+                return  # the window stopped waiting, and has let go of the lock
+            try:
+                answer.set_result(install_ready_pack(ready, world_dir))
+            except Exception as error:  # noqa: BLE001 - reported to the window, not lost
+                answer.set_exception(error)
+            finally:
+                lock.release()
+
+        try:
+            self._loop.call_soon_threadsafe(job)
+        except RuntimeError as error:  # the loop has closed: genericMud is shutting down
+            lock.release()
+            return f"genericMud's sessions aren't running: {error}"
+        try:
+            try:
+                return answer.result(timeout=_MUD_PACK_INSTALL_TIMEOUT_S)
+            except concurrent.futures.TimeoutError:
+                if answer.cancel():
+                    lock.release()
+                    return "the open tabs were too busy to take it. Try again in a moment"
+                return answer.result()  # it had started, and finishes on its own
+        except Exception as error:  # noqa: BLE001 - an unexpected failure is said, not swallowed
+            return f"it couldn't be added: {error}"
 
     def _pack_bundles_sounds(self, result) -> bool:
         """True if the installed pack carries its own audio. A pack with none (Cosmic Rage

@@ -23,7 +23,7 @@ from datetime import datetime, time, timedelta
 from pathlib import Path
 
 from genericmud.automation.engine import AutomationEngine, MatchContext
-from genericmud.automation.owners import HAND_MADE
+from genericmud.automation.owners import HAND_MADE, players_own
 from genericmud.config.atomic import atomic_write_text
 from genericmud.model.buffer import Line
 from genericmud.render.ansi import strip_ansi
@@ -277,6 +277,78 @@ def load_rules(pack_dir: Path) -> UserRules:
         return UserRules.from_json(rules_path(pack_dir).read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         return UserRules()
+
+
+# A pack's rules come from someone else, so reading them is capped: Crisol's whole pack is a few
+# kilobytes, and the biggest hand-made rules file seen is well under a megabyte.
+MAX_PACK_RULES_BYTES = 4 * 1024 * 1024
+MAX_PACK_RULES_PER_KIND = 5000
+
+
+_KIND_TYPES = {
+    "triggers": UserTrigger, "timers": UserTimer, "aliases": UserAlias, "keys": UserKey,
+    "channels": UserChannel, "watches": UserWatch,
+}
+_RULE_KINDS = tuple(_KIND_TYPES)
+
+
+def _check_field_types(kind: str, items: list[dict]) -> None:
+    """Every field a rule has is the type the client uses it as, or a pack fails when it fires.
+
+    The player's own file is written by the manager, so its types are right; a pack's is written
+    by anyone, and a number where a word belongs would raise in the middle of play.
+    """
+    rule_type = _KIND_TYPES[kind]
+    defaults = {
+        name: spec.default for name, spec in rule_type.__dataclass_fields__.items()
+    }
+    for item in items:
+        for name, value in item.items():
+            if name not in defaults:
+                continue
+            expected = type(defaults[name])
+            if expected is float:
+                fits = isinstance(value, (int, float)) and not isinstance(value, bool)
+            elif expected is int:
+                fits = isinstance(value, int) and not isinstance(value, bool)
+            else:
+                fits = isinstance(value, expected)
+            if not fits:
+                raise ValueError(
+                    f"its rules.json has a {kind[:-1]} whose {name} isn't a {expected.__name__}"
+                )
+
+
+def parse_rules_strict(text: str) -> UserRules:
+    """A pack's rules.json, refused with the reason rather than read as no rules.
+
+    :func:`load_rules` reads a damaged file as empty, which is right for the player's own file
+    (the manager starts over rather than refusing to open). A pack whose rules can't be read
+    would install as a pack that does nothing, so this says why instead. Raises ValueError.
+    """
+    if len(text) > MAX_PACK_RULES_BYTES:
+        raise ValueError("its rules.json is too big")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"its rules.json isn't valid: {error}") from error
+    if not isinstance(data, dict):
+        raise ValueError("its rules.json isn't a set of rules")
+    for kind in _RULE_KINDS:
+        items = data.get(kind)
+        if items is None:
+            continue
+        if not isinstance(items, list):
+            raise ValueError(f"its rules.json has {kind} that aren't a list")
+        if len(items) > MAX_PACK_RULES_PER_KIND:
+            raise ValueError(f"its rules.json has more than {MAX_PACK_RULES_PER_KIND} {kind}")
+        if any(not isinstance(item, dict) for item in items):
+            raise ValueError(f"its rules.json has {kind} that aren't rules")
+        _check_field_types(kind, items)
+    try:
+        return UserRules.from_json(text)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"its rules.json can't be read: {error}") from error
 
 
 # The name says what the copy is for: the version that wrote it understood none of these.
@@ -1142,17 +1214,19 @@ def _register_trigger(api: ScriptApi, t: UserTrigger, *, place: int = 0) -> None
         # Equal orders fall back to the pattern text, then to the rule's place in the file, so two
         # rules matching the same text keep their order across a save and reload.
         tiebreak=f"{t.pattern}\x00{place:04d}",
-        player=True,  # ahead of a soundpack's trigger at the same priority
+        # Ahead of a soundpack's trigger at the same priority. A world's MUD pack is a pack,
+        # so the player's own rule goes ahead of its rules too.
+        player=players_own(api.source or SOURCE),
         # A rule that stops the search stops it for the player's own rules, never for a pack's:
         # stop_scope keeps one player rule from silencing a soundpack. That is what MUSHclient
         # means by stopping evaluation inside one plugin.
-        stop_scope=SOURCE,
+        stop_scope=api.source or SOURCE,
         keep_evaluating=t.keep_evaluating,
         gag=(gag == "line"),
         gag_but_display=(gag == "speech"),
         omit_from_log=t.omit_log,
         channel=t.channel or None,
-        source=SOURCE,
+        source=api.source or SOURCE,
         name=t.label.strip(),
         group=t.group.strip(),
         ignore_case=t.ignore_case,
@@ -1352,12 +1426,12 @@ def _register_alias(api: ScriptApi, a: UserAlias, *, place: int = 0) -> None:
         a.pattern,
         fire,
         regex=a.regex,
-        source=SOURCE,
+        source=api.source or SOURCE,
         name=a.label.strip(),
         group=a.group.strip(),
         priority=DEFAULT_ORDER - int(a.order),
         tiebreak=f"{a.pattern}\x00{place:04d}",
-        player=True,  # ahead of a soundpack's alias at the same priority
+        player=players_own(api.source or SOURCE),  # as for triggers
         ignore_case=a.ignore_case,
         # An alias that stops stops the whole search, pack aliases included, which is what this
         # client did before orders existed: your first matching alias takes the command.
@@ -1390,7 +1464,8 @@ def _register_alias(api: ScriptApi, a: UserAlias, *, place: int = 0) -> None:
             api.speak(_speech(api, a.speak, ctx))
 
     extra = api.add_alias(
-        extra_words_pattern(a.pattern), fire_with_words, regex=True, source=SOURCE,
+        extra_words_pattern(a.pattern), fire_with_words, regex=True,
+        source=api.source or SOURCE,
         priority=EXTRA_WORDS_PRIORITY, fallback=True,
         consumes=True,  # it takes the words it was given, as the alias itself does
     )

@@ -27,6 +27,7 @@ from collections.abc import Sequence
 
 from genericmud.automation.engine import AutomationEngine
 from genericmud.automation.owners import RULE_SCRIPTS
+from genericmud.scripting.api import Confinement
 from genericmud.scripting.world_runtime import world_runtime
 
 # The engine source for code rules write, so what a rule's script registers is filed under the
@@ -42,9 +43,16 @@ class RuleScripts:
         engine: AutomationEngine,
         base_dir: str,
         scripts: Sequence[object] = (),
+        *,
+        source: str = RULE_SOURCE,
+        confinement: Confinement | None = None,
     ) -> None:
         self.base_dir = str(base_dir)  # one runner per world, keyed by where its rules live
         self._engine = engine
+        # What a state built here files its rules under, and what it may reach: the world's own
+        # scripting by default, or a world's MUD pack's (its own source, confined).
+        self._source = source
+        self._confinement = confinement
         # None until something needs it. A world whose scripts loaded already has its state (that
         # is the one adopted below), and a world that sends nothing to script never pays for one.
         self._runtime = None
@@ -62,7 +70,10 @@ class RuleScripts:
     def _state(self):
         """The world's scripting space, built on first use if no script has made one."""
         if self._runtime is None:
-            self._runtime = world_runtime(self._engine, self.base_dir, source_prefix=RULE_SOURCE)
+            self._runtime = world_runtime(
+                self._engine, self.base_dir, source_prefix=self._source,
+                confinement=self._confinement,
+            )
         return self._runtime
 
     def run(self, text: str, *, line: str = "", wildcards: Sequence[str] = ()) -> None:

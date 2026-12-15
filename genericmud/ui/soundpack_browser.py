@@ -11,6 +11,7 @@ from pathlib import Path
 
 import wx
 
+from genericmud.app.mud_packs import prepare_pack
 from genericmud.config.worlds import World
 from genericmud.packs import (
     PackError,
@@ -21,6 +22,7 @@ from genericmud.packs import (
     git_sources,
     known_muds,
     manifest_sources,
+    mud_pack,
     setup_pack,
     setup_pack_from_git,
     setup_pack_from_manifest,
@@ -193,6 +195,8 @@ class VaultBrowserDialog(wx.Dialog):
         return SetupResult(result.manifest, world, result.enabled_for)
 
     def _fetch_and_setup(self, pack):  # background thread
+        if pack.is_genericmud:  # goes with a world, not in the soundpack store: always fetched
+            return self._fetch_mud_pack(pack)
         source = manifest_sources.for_labels(pack.mud, pack.name)
         if source is not None:  # served as an HTTP file tree (Mush-Z): sync it, don't fetch a zip
             return self._setup_from_manifest(source, pack)
@@ -222,30 +226,10 @@ class VaultBrowserDialog(wx.Dialog):
                 ),
                 pack.mud,
             )
-        candidates = [item for item in vault.pack_downloads(pack.id) if item.installable]
-        if not candidates:
-            raise vault.SourceUnavailable(
-                "no downloadable archive is published; use Open in browser for the author page"
-            )
         tmp = Path(tempfile.mkdtemp(prefix="genericmud-pack-"))
         try:
             archive = tmp / "pack.zip"
-            errors: list[str] = []
-            selected = None
-            for candidate in candidates:
-                try:
-                    vault.download(candidate.url, archive, progress=self._progress)
-                except Exception as exc:  # noqa: BLE001 - try the pack's next published source
-                    errors.append(f"{candidate.role}: {type(exc).__name__}: {exc}")
-                    continue
-                if zipfile.is_zipfile(archive):
-                    selected = candidate
-                    break
-                errors.append(f"{candidate.role}: response was not a ZIP archive")
-            if selected is None:
-                raise vault.SourceUnavailable(
-                    "the published archives are unavailable (" + "; ".join(errors) + ")"
-                )
+            selected = self._download_archive(pack, archive)
             extracted = tmp / slugify(pack.name)  # pack-named dir -> a stable, unique pack id
             self._status(f"Extracting {pack.name}.")
             try:
@@ -270,6 +254,49 @@ class VaultBrowserDialog(wx.Dialog):
             )
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def _download_archive(self, pack, archive: Path, **limits):  # background thread
+        """Download the first of the pack's published zips that really is one; it, or
+        SourceUnavailable saying what each source answered."""
+        candidates = [item for item in vault.pack_downloads(pack.id) if item.installable]
+        if not candidates:
+            raise vault.SourceUnavailable(
+                "no downloadable archive is published; use Open in browser for the author page"
+            )
+        errors: list[str] = []
+        for candidate in candidates:
+            try:
+                vault.download(candidate.url, archive, progress=self._progress, **limits)
+            except Exception as exc:  # noqa: BLE001 - try the pack's next published source
+                errors.append(f"{candidate.role}: {type(exc).__name__}: {exc}")
+                continue
+            if zipfile.is_zipfile(archive):
+                return candidate
+            errors.append(f"{candidate.role}: response was not a ZIP archive")
+        raise vault.SourceUnavailable(
+            "the published archives are unavailable (" + "; ".join(errors) + ")"
+        )
+
+    def _fetch_mud_pack(self, pack):  # background thread
+        """Fetch and check a genericMud pack: the zip Export a World writes.
+
+        It isn't a soundpack, so it never goes in the store and the store's copy is never used:
+        it goes with a world, beside the player's own rules, once the world dialog has said
+        which world. Until then it waits, unpacked, in a scratch folder the frame deletes.
+        """
+        scratch = Path(tempfile.mkdtemp(prefix="genericmud-pack-"))
+        try:
+            archive = scratch / "pack.zip"
+            selected = self._download_archive(
+                pack, archive, max_bytes=mud_pack.MAX_DOWNLOAD_BYTES
+            )
+            self._status(f"Checking {pack.name}.")
+            return prepare_pack(
+                archive, scratch, url=selected.url, version=pack.version, via="list"
+            )
+        except BaseException:
+            shutil.rmtree(scratch, ignore_errors=True)
+            raise
 
     def _setup_from_manifest(self, source, pack):  # background thread
         """Install/update a manifest-style pack (Mush-Z): sync its file tree in place.
@@ -351,6 +378,8 @@ class VaultBrowserDialog(wx.Dialog):
 
     def _on_setup_done(self, outcome) -> None:
         if not self._alive:
+            if isinstance(outcome, mud_pack.ReadyPack):
+                outcome.discard()  # nobody is left to say which world it goes with
             return
         if isinstance(outcome, Exception):
             if isinstance(outcome, vault.SourceUnavailable):
@@ -366,6 +395,13 @@ class VaultBrowserDialog(wx.Dialog):
             self._setup_btn.Enable()
             return
         self.result = outcome
+        if isinstance(outcome, mud_pack.ReadyPack):
+            if self._diag is not None:
+                self._diag.event("vault.mud_pack", url=outcome.origin.url,
+                                 version=outcome.origin.version)
+            self._announce("Download complete. Confirm the world the pack goes with.")
+            self.EndModal(wx.ID_OK)
+            return
         if self._diag is not None:
             w = outcome.world
             world_str = f"{w.host}:{w.port}" if w and w.host else (w.name if w else "")

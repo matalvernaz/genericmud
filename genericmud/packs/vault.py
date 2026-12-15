@@ -202,9 +202,9 @@ def open_checked(request: Request):
 
 USER_AGENT = _USER_AGENT
 
-# Clients genericMud can actually load (one of the three script dialects); others
-# (Mudlet, TinTin++, MonkeyTerm) are listed but flagged as unsupported.
-SUPPORTED_CLIENTS = frozenset({"mush", "vipmud"})
+# Clients genericMud can actually load (one of the three script dialects, or genericMud's own
+# packs); others (Mudlet, TinTin++, MonkeyTerm) are listed but flagged as unsupported.
+SUPPORTED_CLIENTS = frozenset({"mush", "vipmud", "genericmud"})
 
 _PACK_LINK_RE = re.compile(r'<a\s+href="/pack\.php\?id=(\d+)">([^<]*)</a>', re.I)
 _META_RE = re.compile(r'<span\s+class="meta">(.*?)</span>', re.I | re.S)
@@ -229,8 +229,13 @@ class VaultPack:
 
     @property
     def supported(self) -> bool:
-        """True if genericMud can load this client's packs (Mush/.set/Lua)."""
-        return self.client.strip().lower() in SUPPORTED_CLIENTS
+        """True if genericMud can load this client's packs (Mush/.set/Lua/genericMud)."""
+        return self.is_genericmud or self.client.strip().lower() in SUPPORTED_CLIENTS
+
+    @property
+    def is_genericmud(self) -> bool:
+        """A genericMud pack (the zip Export a World writes), however the site spells it."""
+        return re.sub(r"[^a-z]", "", self.client.lower()) == "genericmud"
 
 
 @dataclass(frozen=True)

@@ -88,8 +88,8 @@ protocols, soundpacks or speech normally belongs in the shared code, rather than
 - `genericmud/app/engine_app.py` constructs one world's session and owns its connection
   lifecycle and initial state. Import `EngineApp` from `genericmud.app`.
 - `genericmud/app/` groups that session's methods by job: `incoming_text`, `typed_commands`,
-  `autologin`, `mud_data`, `server_media`, `soundpacks`, `world_files`, `walking`, `links`,
-  `key_actions` and `session_log`. These are mixins of `EngineApp`; their docstrings name the
+  `autologin`, `mud_data`, `server_media`, `soundpacks`, `world_files`, `mud_packs`, `walking`,
+  `links`, `key_actions` and `session_log`. These are mixins of `EngineApp`; their docstrings name the
   state they use. `sink.py` connects automation side effects back to the session.
 - `genericmud/ui/wx_app.py` starts the native window and its background asyncio loop.
   `main_window.py` holds the frame and menus; `session_panel.py` builds one world's tab.

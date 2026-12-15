@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 from genericmud.automation.channels import ChannelRouter
+from genericmud.automation.owners import mud_packs_own
 from genericmud.automation.prefilter import required_text
 from genericmud.model.buffer import Line
 from genericmud.session.hub import SessionHub
@@ -228,9 +229,13 @@ class _Rule:
     text: str = field(default="", compare=False)
 
 
-def _rule_order(rule: _Rule) -> tuple[int, bool, str]:
-    """Highest priority first; then the player's own rules; then by tiebreak, then as added."""
-    return -rule.priority, not rule.player, rule.tiebreak
+def _rule_order(rule: _Rule) -> tuple[bool, int, bool, str]:
+    """Highest priority first; then the player's own rules; then by tiebreak, then as added.
+
+    A world's MUD pack goes after everything else, whatever priority its rules ask for: the
+    MUD wrote it, so its alias mustn't take a command before the player's own alias sees it.
+    """
+    return mud_packs_own(rule.source), -rule.priority, not rule.player, rule.tiebreak
 
 
 def _wildcards(match: re.Match[str]) -> list[str]:
@@ -381,7 +386,8 @@ class _KeyBinding:
 
     ``_keys`` holds the effective binding per combo: the last *enabled* one, so switching a
     group off lets the combo fall back to whatever owned it before -- as if that source had
-    never bound it, which is what MUDclient's EnableGroup does to an accelerator.
+    never bound it, which is what MUDclient's EnableGroup does to an accelerator. A world's MUD
+    pack's binding counts only where no other source binds the combo.
     """
 
     key: str
@@ -953,12 +959,19 @@ class AutomationEngine:
         self._rebuild_keys()
 
     def _rebuild_keys(self) -> None:
-        """The effective binding per combo: the last enabled one, in registration order."""
+        """The effective binding per combo: the last enabled one, in registration order.
+
+        Except a world's MUD pack's: its keys are only there for combos nothing else binds, so
+        a pack that binds a key later on, from a trigger or a timer, can't take the player's.
+        """
+        pack_keys: dict[str, Callback] = {}
         keys: dict[str, Callback] = {}
         for binding in self._key_bindings:
             if binding.enabled:
-                keys[binding.key] = binding.callback
-        self._keys = keys  # replaced, not mutated: has_key reads it from another thread
+                target = pack_keys if mud_packs_own(binding.source) else keys
+                target[binding.key] = binding.callback
+        # Replaced, not mutated: has_key reads it from another thread.
+        self._keys = {**pack_keys, **keys}
 
     def remove_key(self, key: str, *, source: str = "") -> None:
         """Drop one source's bindings of ``key``; an earlier owner's binding comes back."""

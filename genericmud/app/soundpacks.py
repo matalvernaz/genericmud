@@ -5,6 +5,7 @@ from __future__ import annotations
 import traceback
 from collections.abc import Callable
 
+from genericmud.automation.owners import mud_packs_own, players_own
 from genericmud.bridge import protocol
 from genericmud.packs import ActivationResult, activate_world
 from genericmud.packs.pack_updates import PackUpdates
@@ -295,10 +296,19 @@ class SoundpacksMixin:
         for pack_id, error in result.failed.items():
             parts.append(f"{pack_id} failed to load: {error}")
         for conflict in result.conflicts:
-            who = " and ".join(conflict.sources)
+            who = " and ".join(_owner_label(source) for source in conflict.sources)
             parts.append(f"{conflict.kind} {conflict.token} bound by {who}")
         if not parts:
             return
         summary = "; ".join(parts)
         self.voice.speak(summary, channel=SYSTEM_CHANNEL, interrupt=False)
         self._post(protocol.echo(f"* {summary}"))
+
+
+def _owner_label(source: str) -> str:
+    """Who registered a rule, as a player knows them: a pack by its id, or whose it is."""
+    if mud_packs_own(source):
+        return "this world's MUD pack"
+    if players_own(source):
+        return "your own rules"
+    return source

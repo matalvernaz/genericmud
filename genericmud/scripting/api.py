@@ -13,6 +13,7 @@ import os
 import re
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from genericmud.automation.channels import ChannelPolicy
@@ -67,6 +68,14 @@ def _is_index(value: object, count: int) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < count
 
 
+@dataclass(frozen=True)
+class Confinement:
+    """What a world's MUD pack may reach (see ScriptApi.confine)."""
+
+    owned: Callable[[str], bool]  # the sources its switches and removals reach
+    typed_refusal: Callable[[str], str | None]  # why a line may not go in the command box
+
+
 class ScriptApi:
     def __init__(
         self, engine: AutomationEngine, *, source: str = "", base_dir: str | None = None
@@ -88,6 +97,72 @@ class ScriptApi:
         # asked with the expanded text and with the captures left out. None means "no opinion".
         self.command_text_refusal = None
         self._execute_depth = 0
+        # Set by confine() for a world's MUD pack; None for everything else.
+        self._reach: Callable[[str], bool] | None = None
+        self._typed_check: Callable[[str], str | None] | None = None
+        self._confinement_said: set[str] = set()
+
+    def confine(self, confinement: Confinement) -> None:
+        """Keep this api to one pack's own rules in its own world: a world's MUD pack.
+
+        A MUD's pack is the MUD's code. It may do in that world what a soundpack may, but its
+        switches and removals reach only the rules ``confinement.owned`` accepts, never the
+        player's own; it reaches none of the player's other open worlds; and text it would put
+        in the command box passes ``confinement.typed_refusal`` line by line, the check a MUD's
+        links get, with no exception for text it wrote itself, since the MUD wrote all of it.
+        """
+        self._reach = confinement.owned
+        self._typed_check = confinement.typed_refusal
+
+    @property
+    def confined(self) -> bool:
+        return self._reach is not None
+
+    def typed_text_refusal(self, text: object) -> str | None:
+        """Why this api may not put ``text`` in the command box, or None if it may."""
+        if self._typed_check is None:
+            return None
+        for line in str(text).splitlines() or [""]:
+            refusal = self._typed_check(line)
+            if refusal is not None:
+                return refusal
+        return None
+
+    def refuse_typed_text(self, refusal: str) -> None:
+        """Say once why a MUD pack's text didn't go in the command box, and trace it each time."""
+        if self.diag is not None:
+            self.diag.event("mud_pack.typed_refused", source=self._source, reason=refusal)
+        self._say_confined(f"Pack text not put in the command box: {refusal}.")
+
+    def _say_confined(self, message: str) -> None:
+        if message in self._confinement_said:
+            return
+        self._confinement_said.add(message)
+        self.speak(message, channel="system")
+
+    def _other_worlds_refused(self, what: str) -> bool:
+        """True, after saying so once, when a MUD pack tries to reach another session."""
+        if self._reach is None:
+            return False
+        if self.diag is not None:
+            self.diag.event("mud_pack.other_worlds_refused", source=self._source, call=what)
+        self._say_confined("This world's MUD pack tried to reach your other worlds, and can't.")
+        return True
+
+    def _within_reach(self, owned: Callable[[str], bool] | None) -> Callable[[str], bool] | None:
+        """``owned`` narrowed to the sources this api may reach."""
+        reach = self._reach
+        if reach is None:
+            return owned
+        if owned is None:
+            return reach
+        return lambda source: owned(source) and reach(source)
+
+    def _reaches_timer(self, name: str) -> bool:
+        if self._reach is None:
+            return True
+        timer = self._engine.named_timer(str(name))
+        return timer is None or self._reach(timer.source)
 
     @property
     def diag(self):
@@ -245,6 +320,10 @@ class ScriptApi:
 
     def type_text(self, text: str, *, only_if_empty: bool = False) -> None:
         """Put text in the player's command box, unsent (MUSHclient's "send to command")."""
+        refusal = self.typed_text_refusal(text)
+        if refusal is not None:
+            self.refuse_typed_text(refusal)
+            return
         self._engine.sink.type_text(str(text), only_if_empty=only_if_empty)
 
     def log_line(self, text: str) -> None:
@@ -611,7 +690,9 @@ class ScriptApi:
         on one list, where its EnableGroup acts on all of them. ``owned`` limits it to the rules
         whose source it accepts (see AutomationEngine.set_group_enabled); None means every source.
         """
-        return self._engine.set_group_enabled(str(group), bool(enabled), kind=kind, owned=owned)
+        return self._engine.set_group_enabled(
+            str(group), bool(enabled), kind=kind, owned=self._within_reach(owned)
+        )
 
     def set_enabled(
         self,
@@ -627,7 +708,9 @@ class ScriptApi:
         trigger and an alias can share a name. Empty means every kind. ``owned`` limits it to
         the rules whose source it accepts; None means every source.
         """
-        return self._engine.set_enabled(str(name), bool(enabled), kind=kind, owned=owned)
+        return self._engine.set_enabled(
+            str(name), bool(enabled), kind=kind, owned=self._within_reach(owned)
+        )
 
     def remove_trigger(self, name: str) -> None:
         """Drop a previously-registered trigger by name (dynamic MUSHclient triggers)."""
@@ -674,7 +757,18 @@ class ScriptApi:
         enabled: bool = True,
         while_disconnected: bool = False,
     ) -> object:
-        """A timer with a name (MUSHclient's AddTimer): findable, switchable, cancellable."""
+        """A timer with a name (MUSHclient's AddTimer): findable, switchable, cancellable.
+
+        A MUD pack can't take a name one of the player's own timers has: adding a timer by
+        name replaces the one that had it. None then, said once, traced each time.
+        """
+        if not self._reaches_timer(name):
+            if self.diag is not None:
+                self.diag.event("mud_pack.timer_refused", source=self._source, name=str(name))
+            self._say_confined(
+                f"This world's MUD pack tried to replace your timer {name}, and can't."
+            )
+            return None
         return self._engine.add_named_timer(
             str(name),
             delay,
@@ -689,10 +783,14 @@ class ScriptApi:
 
     def remove_named_timer(self, name: str) -> bool:
         """MUSHclient's DeleteTimer."""
+        if not self._reaches_timer(name):
+            return False
         return self._engine.remove_named_timer(str(name))
 
     def set_timer_enabled(self, name: str, enabled: bool = True) -> bool:
         """MUSHclient's EnableTimer."""
+        if not self._reaches_timer(name):
+            return False
         return self._engine.set_timer_enabled(str(name), bool(enabled))
 
     def add_timer(
@@ -779,23 +877,29 @@ class ScriptApi:
     # --- cross-session (multi-character play) ---
 
     def send_to(self, session: str, text: str) -> bool:
-        if self._engine.hub is None:
+        if self._engine.hub is None or self._other_worlds_refused("send_to"):
             return False
         return self._engine.hub.send_to(session, str(text))
 
     def broadcast(self, text: str) -> int:
-        if self._engine.hub is None:
+        if self._engine.hub is None or self._other_worlds_refused("broadcast"):
             return 0
         return self._engine.hub.broadcast(str(text), exclude=self._engine.session_name)
 
     def sessions(self) -> list[str]:
-        return self._engine.hub.sessions() if self._engine.hub is not None else []
+        if self._engine.hub is None or self._other_worlds_refused("sessions"):
+            return []
+        return self._engine.hub.sessions()
 
     def shared_get(self, key: str) -> str:
-        return self._engine.hub.shared_get(key) if self._engine.hub is not None else ""
+        if self._engine.hub is None or self._other_worlds_refused("shared_get"):
+            return ""
+        return self._engine.hub.shared_get(key)
 
     def shared_set(self, key: str, value: object) -> None:
-        if self._engine.hub is not None and len(str(value)) <= _MAX_VAR_VALUE_LEN:
+        if self._engine.hub is None or self._other_worlds_refused("shared_set"):
+            return
+        if len(str(value)) <= _MAX_VAR_VALUE_LEN:
             self._engine.hub.shared_set(key, value)
 
     @property

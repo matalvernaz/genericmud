@@ -364,3 +364,52 @@ def test_editing_a_world_returns_to_the_list_with_it_still_picked(monkeypatch):
     frame._on_connect(None)
 
     assert seen == [None, "Penultimate Destination", "Penultimate"]
+
+
+def test_a_save_that_didnt_happen_doesnt_connect(monkeypatch):
+    # Declining to replace a saved world, or a file that can't be written, used to connect
+    # anyway: to a world the player had just been told wasn't saved.
+    from genericmud.ui import saved_worlds
+
+    frame = _frame_shape(monkeypatch)
+    frame._save_world = lambda world, replacing=None: False
+
+    done = frame._show_world_dialog(show_connect=True)
+
+    assert done.outcome == saved_worlds._CANCELLED
+    assert frame.opened == []
+
+
+def test_before_connect_runs_after_the_save_and_can_stop_the_connection(monkeypatch):
+    from genericmud.ui import saved_worlds
+
+    frame = _frame_shape(monkeypatch)
+    calls: list[tuple[str, bool, int]] = []
+
+    def before_connect(world, saved):
+        calls.append((world.name, saved, len(frame.saved)))
+        return False
+
+    done = frame._show_world_dialog(show_connect=True, before_connect=before_connect)
+
+    assert calls == [("Penultimate", True, 1)]  # the world was saved first
+    assert done.outcome == saved_worlds._SAVED
+    assert frame.opened == []
+
+
+def test_before_connect_is_told_when_nothing_was_saved(monkeypatch):
+    from genericmud.ui import saved_worlds
+
+    frame = _frame_shape(monkeypatch)
+    _FakeWorldDialog.save = False
+    calls: list[bool] = []
+
+    def before_connect(_world, saved):
+        calls.append(saved)
+        return True
+
+    done = frame._show_world_dialog(show_connect=True, before_connect=before_connect)
+
+    assert calls == [False]
+    assert done.outcome == saved_worlds._CONNECTED
+    assert [world.name for world in frame.opened] == ["Penultimate"]

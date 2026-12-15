@@ -9,6 +9,7 @@ from pathlib import Path
 from genericmud.automation.engine import AutomationEngine
 from genericmud.automation.owners import SCRIPT_FILES_PREFIX
 from genericmud.config.atomic import atomic_write_text
+from genericmud.scripting.api import Confinement
 from genericmud.scripting.mushclient_compat import MushclientPack
 from genericmud.scripting.world_runtime import world_runtime
 
@@ -126,7 +127,11 @@ def validate_script(pack_dir: str | Path, source: str) -> None:
 
 
 def load_scripts(
-    engine: AutomationEngine, pack_dir: str | Path, *, source_prefix: str
+    engine: AutomationEngine,
+    pack_dir: str | Path,
+    *,
+    source_prefix: str,
+    confinement: Confinement | None = None,
 ) -> list[LoadedUserScript]:
     """Load every script, in alphabetical order, into ONE Lua state.
 
@@ -148,7 +153,9 @@ def load_scripts(
     names = list_scripts(pack_dir)
     if not names:
         return []  # no files, so no state: nothing to load and nothing to leave behind
-    runtime = world_runtime(engine, pack_dir, source_prefix=source_prefix)
+    runtime = world_runtime(
+        engine, pack_dir, source_prefix=source_prefix, confinement=confinement
+    )
     loaded: list[LoadedUserScript] = []
     try:
         for name in names:

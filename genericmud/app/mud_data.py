@@ -33,7 +33,8 @@ class MudDataMixin:
     Reads: _diag, _gauges, _mush_packs, _post, _suppress_reconnect, _world_port, _world_tls, codec,
     engine, pack_window, sink, voice.
 
-    Calls: _speak_system, server_media (_client_media), walking (_update_room, _wrong_direction).
+    Calls: _speak_system, server_media (_client_media), mud_packs (_client_gui), walking
+    (_update_room, _wrong_direction).
     """
 
     def variable_listing(self) -> tuple[list[VariableEntry], bool]:
@@ -104,6 +105,8 @@ class MudDataMixin:
                             self._wrong_direction(message.value)
                         elif message.name.lower().split(".")[:2] == ["client", "media"]:
                             self._client_media(message.name, message.value)
+                        elif message.name.lower() == "client.gui":
+                            self._client_gui(message.value)
                     elif message.name == msdp.REPORTABLE_VARIABLES:
                         self._subscribe_msdp(message.value)
                     elif message.name in _MSDP_ROOM_VARS:

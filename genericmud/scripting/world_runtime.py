@@ -31,21 +31,31 @@ from __future__ import annotations
 from pathlib import Path
 
 from genericmud.automation.engine import AutomationEngine
-from genericmud.scripting.api import ScriptApi
+from genericmud.scripting.api import Confinement, ScriptApi
 from genericmud.scripting.mushclient_compat import MushclientPack
 
 
 def world_runtime(
-    engine: AutomationEngine, pack_dir: str | Path, *, source_prefix: str
+    engine: AutomationEngine,
+    pack_dir: str | Path,
+    *,
+    source_prefix: str,
+    confinement: Confinement | None = None,
 ) -> MushclientPack:
     """Build the one Lua state this world's own scripting runs in.
 
     ``source_prefix`` is the engine source every rule the scripts register is filed under, so a
     reload of the set can take its rules away without touching anything else.
+
+    A world's MUD pack gets a state of the same kind, sandboxed the same way, with
+    ``confinement`` saying whose rules it reaches: its own, never the player's.
     """
-    pack = MushclientPack(
-        ScriptApi(engine, source=source_prefix, base_dir=str(pack_dir)), player_scripts=True
-    )
+    api = ScriptApi(engine, source=source_prefix, base_dir=str(pack_dir))
+    if confinement is not None:
+        api.confine(confinement)
+        pack = MushclientPack(api, player_scripts=True, world_rules=confinement.owned)
+    else:
+        pack = MushclientPack(api, player_scripts=True)
     # MUSHclient embeds Lua 5.1, and so does this state -- but 5.1 calls `unpack` a global and
     # every later Lua calls it `table.unpack`. One line buys the grace to be wrong about which
     # one a script was written for, and costs nothing otherwise.

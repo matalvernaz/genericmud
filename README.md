@@ -890,6 +890,62 @@ Miriani-Next's Ctrl+U use genericMud's updater, and the packs' settings for
 updating by themselves at login or while you're idle work as they did in
 MUSHclient.
 
+### genericMud packs
+
+A genericMud pack is the zip **File → Export This World** makes: a world's
+connection details, triggers, aliases, hotkeys, sounds and scripts. A MUD can
+publish one as its own pack, and there are three ways to add one:
+
+- Pick it in **Browse soundpacks online**, where its client says genericMud.
+- In **Manage installed soundpacks**, press **Install file** and pick the zip.
+- Say yes when the MUD offers it. A MUD that knows genericMud can offer its pack
+  when you've logged in, and you hear something like "Crisol offers its genericMud
+  pack, version 3. It adds keys, triggers and scripts to this world, which run
+  whenever you play here." Type `/pack yes` to add it, or `/pack no` to stop
+  being asked about that version. Nothing is downloaded until you say yes.
+
+The first two ask which world the pack goes with, in the same dialog New World
+uses, and the pack goes in once the world is saved. All three are in the native
+window only, because a pack belongs to a saved world and the web window doesn't
+keep any. There the MUD's offer is passed over, and `/pack` says "This session
+has no saved world to keep a pack for."
+
+A pack sits beside your own rules rather than mixed in with them. It isn't in the
+Automation Manager, Export This World leaves it out, and where the pack and your
+own rules use the same key or alias, yours wins. A pack switches only its own
+rules on and off, can't reach your other open worlds, and can't put a genericMud
+command in your command box. A new version replaces the old one whole, and if
+the new one won't load, the old one keeps running and you're told why.
+
+- `/pack` says which pack the world has, where it came from, and whether it's on.
+- `/pack yes` and `/pack no` answer the MUD's offer.
+- `/pack never` stops the MUD's offers for this world, and `/pack offers on`
+  brings them back.
+- `/pack off` and `/pack on` switch the pack off and back on, in every open tab
+  of that world.
+- `/pack remove` takes the pack out.
+
+**File → Import a World** is different: it makes the zip's rules your own, to
+change however you like, and a pack you add later sits beside them.
+
+#### Offering your MUD's pack (for MUD admins)
+
+Set up a world in genericMud with the triggers, keys, sounds and scripts you
+want players to have, then use **File → Export This World**. Put the zip on the
+web at a public `https` address. When a client's GMCP `Core.Hello` says its
+client is `genericMud`, send `Client.GUI`, the message Mudlet's players get
+their packages through, in either of Mudlet's two forms:
+
+```
+Client.GUI {"version": "3", "url": "https://example.org/mymud-genericmud.zip"}
+```
+
+or the version and the address on two lines with no JSON. Change the version
+whenever the pack changes: a player is asked again about a version they haven't
+added or turned down. Only the first offer in a session counts, the address has
+to be `https`, and Mudlet packages (`.mpackage` and the like) are ignored, so
+send Mudlet its own package and genericMud the zip.
+
 If the MUD drives the sounds itself (many do, over MSP or GMCP `Client.Media`),
 there's nothing to install: genericMud plays what the MUD asks for. Sounds are
 looked for in the world's Sounds folder first; when the MUD says where to

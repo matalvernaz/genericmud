@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import traceback
+from pathlib import Path
 
 import wx
 
@@ -22,6 +23,7 @@ from genericmud.packs import (
     update_pack_from_git,
     vault,
 )
+from genericmud.packs.mud_pack import is_genericmud_pack_zip
 from genericmud.ui.background_work import _run_async
 from genericmud.ui.soundpack_browser import _SOURCE_MAX_BYTES
 
@@ -41,10 +43,12 @@ class PackManagerDialog(wx.Dialog):
 
     def __init__(
         self, parent: wx.Window, store: PackStore, worlds: list[World], active: str | None,
-        diag=None, announce=None,
+        diag=None, announce=None, add_mud_pack=None,
     ) -> None:
         super().__init__(parent, title="Manage Soundpacks", size=(560, 440))
         self._store = store
+        # The frame's way to add a genericMud pack zip: it asks which world the pack goes with.
+        self._add_mud_pack = add_mud_pack
         self._diag = diag  # durable install trace (DiagnosticLog or None)
         self._announce = announce or (lambda _text: None)  # speak the result of an action
         self._ids: list[str] = []  # pack ids, parallel to the list box rows
@@ -154,8 +158,16 @@ class PackManagerDialog(wx.Dialog):
             self, "Install a soundpack", wildcard=self._WILDCARD,
             style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
         ) as dialog:
-            if dialog.ShowModal() == wx.ID_OK:
-                self._install(dialog.GetPath())
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            path = dialog.GetPath()
+        if self._add_mud_pack is not None and is_genericmud_pack_zip(Path(path)):
+            # Not a soundpack: it goes with a world, so the world dialog asks which one, and
+            # then the player is back here where they started.
+            self._add_mud_pack(path)
+            self._list.SetFocus()
+            return
+        self._install(path)
 
     def _on_install_dir(self, _event: wx.CommandEvent) -> None:
         with wx.DirDialog(self, "Install a soundpack folder") as dialog:

@@ -30,7 +30,8 @@ class TypedCommandsMixin:
     buffer, command_separator, echo_input, engine, hub, log_commands, map, nav, voice.
 
     Calls: _speak_system, links (_activate_link_at, _follow_link), autologin (_dispatch_secret),
-    mud_data (_use_secure_port), key_actions (_handle_find, _handle_key), session_log (_log,
+    mud_data (_use_secure_port), mud_packs (_pack_command), key_actions (_handle_find,
+    _handle_key), session_log (_log,
     _speak_logs), soundpacks (update_packs), walking (_goto, _label_room, _on_player_moved,
     _safe_speedwalk, _speedwalk).
 
@@ -211,6 +212,8 @@ class TypedCommandsMixin:
             self._speak_logs()
         elif verb == "secure":
             self._use_secure_port()
+        elif verb == "pack":
+            self._pack_command(rest)
         else:
             return False  # unknown /verb -> let the MUD have it (some use slash commands)
         return True

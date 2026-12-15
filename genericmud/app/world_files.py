@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from genericmud.automation.engine import AutomationEngine
@@ -55,34 +56,7 @@ class WorldFilesMixin:
         return self._world_paths[key]
 
     def _resolve_world_path(self, root: Path, suffix: str) -> Path:
-        current = root / f"{world_component(self.name)}{suffix}"
-        old_name = legacy_world_component(self.name)
-        if not old_name or current.exists():
-            return current
-        legacy = root / f"{old_name}{suffix}"
-        if legacy == current or not legacy.exists() or self._owned_by_another_world(old_name):
-            return current
-        return legacy
-
-    def _owned_by_another_world(self, component: str) -> bool:
-        """Whether another saved world has a claim on the old folder ``component``.
-
-        It does if it is filed under that name now, or if an older build filed it there
-        too ("Café" and "Cafè" were both "Caf"). Deciding between claimants needs every
-        world at once, which config/world_files.py does at launch by copying the folder
-        to each; a session on its own leaves an ambiguous folder alone.
-        """
-        if self._other_worlds is None:
-            return False
-        own = self.name.casefold()
-        folded = component.casefold()  # on NTFS and APFS "Caf" and "CAF" are one folder
-        for name in self._other_worlds():
-            if name.casefold() == own:
-                continue
-            claims = {world_component(name).casefold(), legacy_world_component(name).casefold()}
-            if folded in claims:
-                return True
-        return False
+        return resolve_world_path(root, self.name, self._other_worlds, suffix)
 
     def reload_user_rules(self) -> None:
         """(Re)register the world's field-based automation; safe to call live after a save.
@@ -244,3 +218,47 @@ class WorldFilesMixin:
             atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True))
         except OSError:
             pass  # a state write must never break session close
+
+
+def resolve_world_path(
+    root: Path, name: str, other_worlds: Callable[[], list[str]] | None, suffix: str = ""
+) -> Path:
+    """World ``name``'s file or folder under ``root``, found where older builds filed it.
+
+    Names used to be filed ASCII-only, so "Café" went under "Caf". Where the current name has
+    nothing yet and the old one does, the old one is still this world's. Unless another saved
+    world (``other_worlds`` lists them) has a claim on it: then it is left alone.
+    """
+    current = root / f"{world_component(name)}{suffix}"
+    old_name = legacy_world_component(name)
+    if not old_name or current.exists():
+        return current
+    legacy = root / f"{old_name}{suffix}"
+    if legacy == current or not legacy.exists():
+        return current
+    if _claimed_by_another(name, old_name, other_worlds):
+        return current
+    return legacy
+
+
+def _claimed_by_another(
+    name: str, component: str, other_worlds: Callable[[], list[str]] | None
+) -> bool:
+    """Whether another saved world has a claim on the old folder ``component``.
+
+    It does if it is filed under that name now, or if an older build filed it there too
+    ("Café" and "Cafè" were both "Caf"). Deciding between claimants needs every world at
+    once, which config/world_files.py does at launch by copying the folder to each; a
+    session on its own leaves an ambiguous folder alone.
+    """
+    if other_worlds is None:
+        return False
+    own = name.casefold()
+    folded = component.casefold()  # on NTFS and APFS "Caf" and "CAF" are one folder
+    for other in other_worlds():
+        if other.casefold() == own:
+            continue
+        claims = {world_component(other).casefold(), legacy_world_component(other).casefold()}
+        if folded in claims:
+            return True
+    return False
