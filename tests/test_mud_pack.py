@@ -355,7 +355,13 @@ def test_state_reads_back_and_forgets_the_oldest_declined_versions(tmp_path):
     assert back.declined == [str(n) for n in range(10, 60)]
 
 
-@pytest.mark.parametrize("content", ["not json", "[]", '{"off": "yes"}', "x" * 70_000])
+# Named, so the huge one's name stays short: pytest keeps the running test's name in an
+# environment variable, and Windows refuses one over 32,767 characters.
+@pytest.mark.parametrize(
+    "content",
+    ["not json", "[]", '{"off": "yes"}', "x" * 70_000],
+    ids=["not-json", "a-list", "off-not-true-or-false", "huge"],
+)
 def test_a_damaged_state_file_reads_as_nothing_decided(tmp_path, content):
     (tmp_path / mud_pack.STATE_FILENAME).write_text(content, encoding="utf-8")
     assert mud_pack.read_state(tmp_path) == mud_pack.PackState()
@@ -383,19 +389,22 @@ def test_every_kind_the_manager_saves_passes_the_strict_reader():
     assert parse_rules_strict(rules.to_json()) == rules
 
 
+_STRICT_CASES = [
+    ("{", "isn't valid"),
+    ("[]", "isn't a set of rules"),
+    ('{"triggers": {"pattern": "x"}}', "triggers that aren't a list"),
+    ('{"aliases": ["look"]}', "aliases that aren't rules"),
+    ('{"triggers": [{"pattern": 5}]}', "trigger whose pattern isn't a str"),
+    ('{"triggers": [{"pattern": "x", "volume": "loud"}]}', "volume isn't a int"),
+    ('{"timers": [{"every": true}]}', "every isn't a float"),
+    ('{"keys": [{"key": "f1", "enabled": "yes"}]}', "enabled isn't a bool"),
+    ('{"triggers": [' + ",".join(['{"pattern": "x"}'] * 5001) + "]}", "more than 5000"),
+]
+
+
+# Named by the reason, not the text: one text is 5001 triggers long (see the state file test).
 @pytest.mark.parametrize(
-    ("text", "reason"),
-    [
-        ("{", "isn't valid"),
-        ("[]", "isn't a set of rules"),
-        ('{"triggers": {"pattern": "x"}}', "triggers that aren't a list"),
-        ('{"aliases": ["look"]}', "aliases that aren't rules"),
-        ('{"triggers": [{"pattern": 5}]}', "trigger whose pattern isn't a str"),
-        ('{"triggers": [{"pattern": "x", "volume": "loud"}]}', "volume isn't a int"),
-        ('{"timers": [{"every": true}]}', "every isn't a float"),
-        ('{"keys": [{"key": "f1", "enabled": "yes"}]}', "enabled isn't a bool"),
-        ('{"triggers": [' + ",".join(['{"pattern": "x"}'] * 5001) + "]}", "more than 5000"),
-    ],
+    ("text", "reason"), _STRICT_CASES, ids=[reason for _text, reason in _STRICT_CASES]
 )
 def test_the_strict_reader_says_what_is_wrong(text, reason):
     with pytest.raises(ValueError, match=reason):
