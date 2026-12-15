@@ -36,7 +36,8 @@ def test_the_view_menu_can_let_every_open_world_speak():
     # say yes for a tab that isn't the selected one.
     handler = ui_source("GenericMudFrame._update_active")
     assert "silence_other_worlds" in handler
-    assert "i == selected or every_world" in handler
+    assert "i == selected or (every_world and not quiet)" in handler
+    assert "mute_when_unfocused" in handler
 
 
 def test_tab_keys_come_from_the_keymap_but_are_run_by_the_window():

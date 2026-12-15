@@ -135,6 +135,18 @@ def test_downloading_the_muds_sounds_is_on_unless_a_world_turns_it_off(tmp_path)
     assert World("New", "n.example", 23).download_sounds
 
 
+def test_muting_a_world_while_another_world_is_in_front_round_trips(tmp_path):
+    path = tmp_path / "worlds.toml"
+    worlds = [
+        World("Quiet", "q.example", 23, mute_when_unfocused=True),
+        World("Chatty", "c.example", 23),
+    ]
+    save_worlds(worlds, path)
+    assert "mute_when_unfocused = true" in path.read_text(encoding="utf-8")
+    assert load_worlds(path) == worlds
+    assert World("New", "n.example", 23).mute_when_unfocused is False
+
+
 def test_connect_method_and_after_connect_commands_round_trip(tmp_path):
     path = tmp_path / "worlds.toml"
     worlds = [

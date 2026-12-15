@@ -192,6 +192,14 @@ class WorldDialog(wx.Dialog):
         self._echo_input = wx.CheckBox(self, label="Echo &input in the output")
         self._echo_input.SetName("Echo input in the output")
         grid.Add(self._echo_input, 1, wx.EXPAND)
+        # A per-world exception to View > Silence other worlds being off: this world alone
+        # stays quiet while its tab is behind another. It always speaks in front.
+        grid.Add((0, 0))
+        self._mute_when_unfocused = wx.CheckBox(
+            self, label="&Quiet while another world is in front"
+        )
+        self._mute_when_unfocused.SetName("Quiet while another world is in front")
+        grid.Add(self._mute_when_unfocused, 1, wx.EXPAND)
 
         # Login. The username and password go to the credential store, never to worlds.toml:
         # that file is what "Export This World" zips up and what people share. The method and
@@ -304,6 +312,7 @@ class WorldDialog(wx.Dialog):
             self._log_commands.SetValue(initial.log_commands)
             self._log_notes.SetValue(initial.log_notes)
             self._echo_input.SetValue(initial.echo_input)
+            self._mute_when_unfocused.SetValue(initial.mute_when_unfocused)
             self._download_sounds.SetValue(initial.download_sounds)
             methods = [value for value, _label in _CONNECT_LABELS]
             self._connect.SetSelection(methods.index(initial.connect_method))
@@ -380,6 +389,7 @@ class WorldDialog(wx.Dialog):
             log_commands=self._log_commands.GetValue(),
             log_notes=self._log_notes.GetValue(),
             echo_input=self._echo_input.GetValue(),
+            mute_when_unfocused=self._mute_when_unfocused.GetValue(),
             download_sounds=self._download_sounds.GetValue(),
             connect_method=_CONNECT_LABELS[self._connect.GetSelection()][0],
             post_connect_commands=self._post_connect.GetValue(),

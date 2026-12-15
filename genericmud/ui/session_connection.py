@@ -182,6 +182,47 @@ class SessionConnectionMixin:
             if self._voice is not None:
                 self._voice.speak(message, channel="system", interrupt=False)
 
+    def toggle_quiet_when_unfocused(self) -> bool:  # loop thread
+        """Toggle whether this world stays quiet while another world is in front.
+
+        The engine asks and the window acts: the saved world, its open tabs and who may
+        speak are window things. The change and the line saying what it now is happen on
+        the window thread, through the same save-and-apply calls the world's details use.
+        """
+        if not self._alive:
+            return False
+        wx.CallAfter(self._toggle_quiet_when_unfocused)
+        return True
+
+    def _toggle_quiet_when_unfocused(self) -> None:  # UI thread
+        if not self._alive:
+            return
+        saved = next(
+            (
+                world
+                for world in load_worlds()
+                if world.name.casefold() == self.world.name.casefold()
+            ),
+            None,
+        )
+        source = saved or self.world
+        quiet = not source.mute_when_unfocused
+        world = replace(source, mute_when_unfocused=quiet)
+        frame = wx.GetTopLevelParent(self)
+        if saved is not None:
+            save = getattr(frame, "_save_world", None)
+            if save is not None and not save(world, replacing=saved.name):
+                return
+        apply = getattr(frame, "_apply_to_open_tabs", None)
+        if apply is not None:
+            apply(source.name, world)
+        else:
+            self.world = world
+        text = f"Quiet while another world is in front: {'on' if quiet else 'off'}."
+        self._post(protocol.echo(f"* {text}"))
+        if self._voice is not None:
+            self._voice.speak(text, channel="system", interrupt=True)
+
     def use_secure_port(self, port: int) -> bool:  # loop thread
         """Move this world to the encrypted port the MUD advertised, save it, and reconnect.
 

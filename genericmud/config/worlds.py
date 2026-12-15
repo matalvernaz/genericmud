@@ -63,6 +63,10 @@ class World:
     # default: it doubles every command into the scrollback. Nothing to do with the log above --
     # wanting one without the other is the normal case.
     echo_input: bool = False
+    # One world can stay quiet while another world is in front, even when View > Silence
+    # other worlds is off and the rest are allowed to speak. Off by default: the menu decides
+    # for every world until a player makes this one the exception.
+    mute_when_unfocused: bool = False
     # Login: how the stored username and password are sent (CONNECT_METHODS), and commands
     # to type once the connection is up, one per line. The username and password themselves
     # live in the credential store, never here -- a world file is what "Export This World"
@@ -226,6 +230,7 @@ def load_worlds(path: Path | None = None) -> list[World]:
                 log_commands=entry.get("log_commands") is not False,
                 log_notes=entry.get("log_notes") is True,
                 echo_input=entry.get("echo_input") is True,
+                mute_when_unfocused=entry.get("mute_when_unfocused") is True,
                 download_sounds=entry.get("download_sounds") is not False,
                 connect_method=normalize_connect_method(entry.get("connect_method")),
                 post_connect_commands=normalize_post_connect(
@@ -273,6 +278,8 @@ def save_worlds(worlds: list[World], path: Path | None = None) -> None:
             lines.append("log_notes = true")
         if world.echo_input:
             lines.append("echo_input = true")
+        if world.mute_when_unfocused:
+            lines.append("mute_when_unfocused = true")
         if not world.download_sounds:
             lines.append("download_sounds = false")
         connect_method = normalize_connect_method(world.connect_method)
