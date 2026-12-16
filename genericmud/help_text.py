@@ -145,6 +145,12 @@ The zip carries the login method and command stacking, never the login itself.
 An imported world that replaces a saved one, or whose name already has a saved
 login, starts on No auto-connect.
 
+Soundpacks:
+A soundpack loads when the world's tab starts, from the packs enabled and
+trusted for that world. After editing, updating, enabling or disabling one
+while the world is open, /reload loads the enabled soundpacks again in this tab,
+keeping the connection and their saved variables.
+
 genericMud packs:
 A genericMud pack is a MUD's own Export This World zip, kept beside your own rules.
 Add one from Browse soundpacks online, or Manage soundpacks, Install file.
@@ -525,6 +531,7 @@ Alt+M             Read this room and where its exits lead
 Tools:
 Ctrl+P            Manage soundpacks
 /update           Install soundpack updates for this world
+/reload           Reload this world's enabled soundpacks without reconnecting
 /pack             Say which genericMud pack this world has
 /pack yes, no     Add the pack the MUD offers, or turn that version down
 /pack never       Stop the MUD's pack offers; /pack offers on brings them back

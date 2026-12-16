@@ -62,12 +62,7 @@ class SoundpacksMixin:
                 )
             return None
 
-    def activate_packs(self, world: str) -> ActivationResult | None:
-        """Load the packs enabled for ``world`` and announce the outcome aloud.
-
-        Call after constructing the app and before connecting, so triggers are
-        armed when data arrives. No-op (returns None) when no store is wired.
-        """
+    def _load_packs(self, world: str) -> ActivationResult | None:
         if self.packs is None:
             return None
         result = activate_world(
@@ -81,8 +76,75 @@ class SoundpacksMixin:
         self._vip_connected = False
         self._mush_connected = False
         self._pack_timers_cancelled = False
+        return result
+
+    def activate_packs(self, world: str) -> ActivationResult | None:
+        """Load the packs enabled for ``world`` and announce the outcome aloud.
+
+        Call after constructing the app and before connecting, so triggers are
+        armed when data arrives. No-op (returns None) when no store is wired.
+        """
+        result = self._load_packs(world)
+        if result is None:
+            return None
         self._announce_activation(result)
         return result
+
+    def _unload_packs(self) -> None:
+        """Give the loaded packs their disconnect and close hooks, then take out their rules."""
+        previous = self._last_activation
+        if previous is None:
+            return
+        self._vip_connection_changed(False)
+        for pack in list(self._mush_packs):
+            pack.dispatch_close()
+        for pack_id in previous.packs:
+            self.engine.remove_source(pack_id)
+        self._last_activation = None
+        self._mush_packs = []
+        self._vip_packs = []
+
+    def reload_packs(self) -> None:
+        """Reload this world's enabled soundpacks in place (``/reload``).
+
+        The old packs get the hooks a tab close gives them and their rules and timers leave
+        the engine; the enabled packs then load from disk again. The connection, scrollback
+        and variables stay, so a pack's settings survive the reload.
+        """
+        if self.packs is None:
+            self._speak_system("There are no soundpacks to reload in this session.")
+            return
+        if self._last_activation is None:
+            self._speak_system("Soundpacks are not loaded yet; connect to the world first.")
+            return
+        # The old packs are closing while the connection stays up: let them see the
+        # disconnected state a close would show them, then restore it for the new packs.
+        connected = self.engine.connected
+        self.engine.connected = False
+        try:
+            self._unload_packs()
+        finally:
+            self.engine.connected = connected
+        result = self._load_packs(self.name)
+        if result is None:
+            return
+        try:
+            self._dispatch_plugin_install()
+        except Exception as exc:  # noqa: BLE001 - sound hooks must not kill the running tab
+            if self._diag is not None:
+                self._diag.event(
+                    "plugin.lifecycle.error",
+                    error=f"{type(exc).__name__}: {exc}",
+                    traceback=traceback.format_exc(),
+                )
+            self.voice.speak(
+                "Soundpack reload hooks failed; sounds may be off.",
+                channel=SYSTEM_CHANNEL, interrupt=False,
+            )
+        if self.engine.connected:
+            self._vip_connection_changed(True)
+        self._check_pack_updates(result)
+        self._announce_activation(result, reloaded=True)
 
     def on_focus_changed(self, focused: bool) -> None:
         """This world came to the front (the selected tab, while genericMud's window is the
@@ -266,7 +328,7 @@ class SoundpacksMixin:
 
         self._schedule(_PLUGIN_TICK_SECONDS, tick)
 
-    def _announce_activation(self, result: ActivationResult) -> None:
+    def _announce_activation(self, result: ActivationResult, *, reloaded: bool = False) -> None:
         triggers = sum(
             len(bucket["trigger"]) for bucket in self.engine.registrations_by_source().values()
         )
@@ -280,18 +342,19 @@ class SoundpacksMixin:
                 triggers=triggers,
                 sppath=self.engine.get_var("sppath") or "",
             )
+        verb = "reloaded" if reloaded else "loaded"
         parts: list[str] = []
         if result.loaded:
             count = len(result.loaded)
-            parts.append(f"{count} soundpack{'s' if count != 1 else ''} loaded")
+            parts.append(f"{count} soundpack{'s' if count != 1 else ''} {verb}")
         # Packs loaded but armed no triggers can never make a sound -- say so at connect, not
         # only in the trace, so a blind user learns the pack is inert without reading a file.
         if result.loaded and triggers == 0:
-            parts.append("packs loaded but no triggers registered")
+            parts.append(f"packs {verb} but no triggers registered")
         for pack_id in result.skipped_untrusted:
             parts.append(
                 f"{pack_id} not loaded because it isn't trusted yet — trust it in Manage "
-                "Soundpacks, then reconnect"
+                f"Soundpacks, then {'/reload' if reloaded else 'reconnect'}"
             )
         for pack_id, error in result.failed.items():
             parts.append(f"{pack_id} failed to load: {error}")
@@ -299,7 +362,9 @@ class SoundpacksMixin:
             who = " and ".join(_owner_label(source) for source in conflict.sources)
             parts.append(f"{conflict.kind} {conflict.token} bound by {who}")
         if not parts:
-            return
+            if not reloaded:
+                return
+            parts.append("No soundpacks are enabled for this world.")
         summary = "; ".join(parts)
         self.voice.speak(summary, channel=SYSTEM_CHANNEL, interrupt=False)
         self._post(protocol.echo(f"* {summary}"))
