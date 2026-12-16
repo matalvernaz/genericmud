@@ -894,6 +894,13 @@ Miriani-Next's Ctrl+U use genericMud's updater, and the packs' settings for
 updating by themselves at login or while you're idle work as they did in
 MUSHclient.
 
+If a pack was edited, updated, enabled or disabled while the world is open,
+type `/reload` to load this world's enabled soundpacks again in the same tab,
+keeping the connection and scrollback. Their variables stay, so settings the
+pack saved survive; `/reload` says how many reloaded and names any that failed
+or aren't trusted. The genericMud pack is separate: use `/pack off` and
+`/pack on` to reload it.
+
 ### genericMud packs
 
 A genericMud pack is the zip **File → Export This World** makes: a world's
@@ -1082,8 +1089,8 @@ View, **Alt+H** Help.
 
 Typed commands: `.3n2e` and `..3n2e` walk a route, `n;n;look` sends several
 commands, and `/goto`, `/label`, `/map`, `/alias`, `/trigger`, `/aliases`,
-`/triggers`, `/unalias`, `/untrigger`, `/quiet` and `/to` are described in the
-sections above.
+`/triggers`, `/unalias`, `/untrigger`, `/quiet`, `/reload` and `/to` are
+described in the sections above.
 
 ## When something goes wrong
 

@@ -33,8 +33,8 @@ class TypedCommandsMixin:
     Calls: _speak_system, links (_activate_link_at, _follow_link), autologin (_dispatch_secret),
     mud_data (_use_secure_port), mud_packs (_pack_command), key_actions (_handle_find,
     _handle_key), session_log (_log,
-    _speak_logs), soundpacks (update_packs), walking (_goto, _label_room, _on_player_moved,
-    _safe_speedwalk, _speedwalk).
+    _speak_logs), soundpacks (reload_packs, update_packs), walking (_goto, _label_room,
+    _on_player_moved, _safe_speedwalk, _speedwalk).
 
     _mxp_login_armed is shared: autologin arms it; typed input disarms it.
     """
@@ -217,6 +217,8 @@ class TypedCommandsMixin:
             self._pack_command(rest)
         elif verb == "quiet":
             self._toggle_quiet()
+        elif verb == "reload":
+            self.reload_packs()
         else:
             return False  # unknown /verb -> let the MUD have it (some use slash commands)
         return True
