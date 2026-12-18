@@ -8,6 +8,31 @@ fails the build on purpose.
 
 Entries start at 0.7.1. Earlier releases were tagged before this file existed.
 
+## 0.33.0 — 2026-12-18
+
+**Speech, soundpacks and logging in**, from MasterJake00
+
+* A world can now stay quiet while another world is in front, even when the others may speak.
+  Tick Quiet while another world is in front in the world's details (Alt+Q), or type /quiet in
+  that world to turn it on or off; it says the new state in the output and aloud. With View,
+  Silence other worlds on, nothing changes, because every world behind another is quiet
+  already. Sounds keep playing while a world's speech is quiet. A saved world keeps the
+  setting; an unsaved one keeps it for that tab.
+* /reload loads the world's enabled soundpacks again in the same tab, keeping the connection
+  and the scrollback. Use it after editing, updating, enabling or disabling a pack while the
+  world is open. A pack's variables stay, so settings it saved survive, and /reload says how
+  many reloaded and names any that failed or aren't trusted. The genericMud pack is separate:
+  /pack off and /pack on still reload it.
+* Answer the MUD's prompts now answers a password prompt that ends in a square bracket, as The
+  Night writes them. The account name used to go in and the password prompt was never
+  answered.
+* /quiet and /reload are for the native window. In the web window, /quiet points you to the
+  world's details and /reload says there are no soundpacks to reload.
+
+**Changed on purpose**
+
+* /quiet and /reload are now genericMud commands, so typing them no longer goes to the MUD.
+
 ## 0.32.0 — 2026-12-14
 
 **genericMud packs**
