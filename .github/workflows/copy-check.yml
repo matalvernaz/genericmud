@@ -1,0 +1,25 @@
+# Fails a change that adds copied code. The check itself lives in matalvernaz/quality-gate.
+name: Copy check
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: copy-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  copy-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The check compares with the commit the change builds on, so it needs the history
+          fetch-depth: 0
+      - uses: matalvernaz/quality-gate@v1
