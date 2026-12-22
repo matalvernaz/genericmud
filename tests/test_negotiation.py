@@ -10,6 +10,7 @@ from genericmud.transport.connection import (
     MTTS_BITS,
     MTTS_SCREEN_READER,
     MudConnection,
+    gmcp_supports_with,
 )
 
 
@@ -61,6 +62,38 @@ def test_gmcp_handshake_subscribes_to_packages():
     assert b"Core.Supports.Set" in sent
     for package in GMCP_SUPPORTS:
         assert f'"{package}"'.encode() in sent
+
+
+def test_a_world_can_ask_for_gmcp_packages_beyond_the_base_set():
+    # A server streams only the packages a client declares, so a world's own scripts or a
+    # soundpack reach data the base set leaves out (StickMUD's Char.Cooldowns, Game) only if the
+    # handshake asks for them. The base set is still declared alongside. Issue #154.
+    conn = MudConnection()
+    writer = _FakeWriter()
+    conn._writer = writer
+    conn.extra_gmcp_supports = ("Char.Cooldowns 1", "Game 1")
+    conn._dispatch(Negotiation(T.WILL, T.OPT_GMCP))
+    sent = bytes(writer.sent)
+    assert b'"Char.Cooldowns 1"' in sent
+    assert b'"Game 1"' in sent
+    for package in GMCP_SUPPORTS:
+        assert f'"{package}"'.encode() in sent
+
+
+def test_gmcp_supports_with_adds_extras_after_the_base():
+    merged = gmcp_supports_with(("Char.Cooldowns 1", "Game 1"))
+    assert merged[: len(GMCP_SUPPORTS)] == list(GMCP_SUPPORTS)
+    assert "Char.Cooldowns 1" in merged
+    assert "Game 1" in merged
+
+
+def test_gmcp_supports_with_wont_let_a_world_downgrade_a_base_package():
+    # The base declares Client.Media 2 (it handles version 2); a world listing Client.Media 1 is
+    # skipped on the name clash, so it can't drag the client back to a version it has outgrown.
+    merged = gmcp_supports_with(("Client.Media 1",))
+    assert "Client.Media 2" in merged
+    assert "Client.Media 1" not in merged
+    assert merged.count("Client.Media 2") == 1
 
 
 def test_ttype_answers_the_mtts_cycle():

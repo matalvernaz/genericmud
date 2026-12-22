@@ -19,6 +19,7 @@ class Panel:
     # Run the real lifecycle methods without constructing controls or requiring a display.
     _start = session_panel.SessionPanel._start
     _start_inner = session_panel.SessionPanel._start_inner
+    _wire_up_connection = session_panel.SessionPanel._wire_up_connection
     _send = session_panel.SessionPanel._send
     _reconnect = session_panel.SessionPanel._reconnect
     _adopt_saved_world = session_panel.SessionPanel._adopt_saved_world

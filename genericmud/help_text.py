@@ -292,6 +292,10 @@ and hotkey editors, the Insert a variable buttons choose a value from the same l
 and put its reference in the speech or the commands. Most recent first puts what
 the MUD sent last at the top, with how long ago; Watch this makes a MUD data rule.
 
+A MUD sends a GMCP package only if the client asked for it, and genericMud asks for a
+standard set. For more that a MUD offers, add a gmcp_supports line to that world in
+worlds.toml, such as gmcp_supports = ["Char.Cooldowns", "Game 2"]; it applies on a new tab.
+
 A MUD data rule (MUD data in the Automation Manager) acts when the MUD sends a
 value such as Char.Vitals.hp: a sound, speech, commands, and anything else its Send it
 to box says, up to a note, a stored value or a script. ${value} is the new value, so

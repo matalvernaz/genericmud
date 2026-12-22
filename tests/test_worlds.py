@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from genericmud.config.worlds import World, load_worlds, parse_port, save_worlds
+from genericmud.config.worlds import (
+    GMCP_SUPPORTS_MAX,
+    World,
+    load_worlds,
+    normalize_gmcp_supports,
+    parse_port,
+    save_worlds,
+)
 
 
 def test_worlds_roundtrip(tmp_path):
@@ -15,6 +22,46 @@ def test_worlds_roundtrip(tmp_path):
     ]
     save_worlds(worlds, path)
     assert load_worlds(path) == worlds
+
+
+def test_gmcp_supports_survives_a_save_and_load(tmp_path):
+    # A world's extra GMCP packages are written to and read back from the world file, so a
+    # StickMUD world keeps asking for Char.Cooldowns and Game after a restart. Issue #154.
+    path = tmp_path / "worlds.toml"
+    world = World(
+        "StickMUD", "stickmud.org", 7680, gmcp_supports=("Char.Cooldowns 1", "Game 1")
+    )
+    save_worlds([world], path)
+    [loaded] = load_worlds(path)
+    assert loaded.gmcp_supports == ("Char.Cooldowns 1", "Game 1")
+
+
+def test_normalize_gmcp_supports_cleans_good_entries():
+    # A bare name defaults to version 1; a given version and stray whitespace are kept tidy.
+    assert normalize_gmcp_supports(["Char.Cooldowns"]) == ("Char.Cooldowns 1",)
+    assert normalize_gmcp_supports(["Char.Cooldowns 2"]) == ("Char.Cooldowns 2",)
+    assert normalize_gmcp_supports(["  Char.Cooldowns   3  "]) == ("Char.Cooldowns 3",)
+
+
+def test_normalize_gmcp_supports_drops_duplicates_keeping_the_first():
+    assert normalize_gmcp_supports(["Char.Cooldowns", "Char.Cooldowns 2"]) == (
+        "Char.Cooldowns 1",
+    )
+
+
+def test_normalize_gmcp_supports_rejects_junk():
+    # Not a package name, a non-number or out-of-range version, more than name-and-version, and
+    # a value that isn't even a list: all left out rather than sent to the server.
+    assert normalize_gmcp_supports(["1abc"]) == ()
+    assert normalize_gmcp_supports(["Char.Cooldowns x"]) == ()
+    assert normalize_gmcp_supports(["Char.Cooldowns -1"]) == ()
+    assert normalize_gmcp_supports(["Char.Cooldowns 2 extra"]) == ()
+    assert normalize_gmcp_supports("Char.Cooldowns") == ()
+
+
+def test_normalize_gmcp_supports_caps_the_count():
+    many = [f"Pkg{index} 1" for index in range(GMCP_SUPPORTS_MAX + 10)]
+    assert len(normalize_gmcp_supports(many)) == GMCP_SUPPORTS_MAX
 
 
 def test_load_missing_returns_empty(tmp_path):

@@ -790,6 +790,14 @@ to copy the reference that reads it, such as `${mud:Char.Vitals.hp}`. **F5**
 refreshes the values. The list fills only on MUDs that send GMCP, MSDP or MSSP,
 usually once you've logged in.
 
+A MUD sends a GMCP package only if the client asked for it, and genericMud asks
+for a standard set (character, room, vitals, media, communication and the like).
+If a MUD offers more that your scripts or a soundpack want, such as StickMUD's
+`Char.Cooldowns` or `Game` data, add a `gmcp_supports` line to that world in your
+`worlds.toml`: `gmcp_supports = ["Char.Cooldowns", "Game 2"]`. Each entry is a
+package name, with an optional version number after a space (1 if you leave it
+off). It takes effect the next time you open the world in a new tab.
+
 **Most recent first** puts what the MUD sent last at the top, and each line says
 how long ago it arrived, so you can do something in the game, refresh, and see
 which values just changed. **Watch this** makes a MUD data rule for the value

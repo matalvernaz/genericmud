@@ -14,7 +14,7 @@ import json
 import math
 import ssl
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from genericmud import __version__
@@ -76,6 +76,22 @@ GMCP_SUPPORTS = (
     "Group 1",
     "Room 1",
 )
+
+
+def gmcp_supports_with(extra: Iterable[str]) -> list[str]:
+    """The base GMCP packages plus a world's extra ones, the base winning a name clash.
+
+    A world can ask the server for packages the base set leaves out (StickMUD's Char.Cooldowns,
+    the Game modules), but not downgrade the ones the client needs: an extra entry whose package
+    name is already in the base set is skipped. The two are declared together in one
+    Core.Supports.Set. ``extra`` is already cleaned by config.worlds.normalize_gmcp_supports.
+    """
+    base_names = {package.split(" ", 1)[0] for package in GMCP_SUPPORTS}
+    merged = list(GMCP_SUPPORTS)
+    for package in extra:
+        if package.split(" ", 1)[0] not in base_names:
+            merged.append(package)
+    return merged
 
 # Remote (server-side WILL) options we accept by replying DO.
 # MSP carries no subnegotiation of its own — the cues are inline !!SOUND/!!MUSIC tags —
@@ -164,6 +180,10 @@ class MudConnection:
         # The world's text codec (the UI shares the engine's, so commands go out in the
         # encoding the output is read in). None = UTF-8, as before per-world encodings.
         self.text_codec: ServerTextCodec | None = None
+        # Extra GMCP packages this world asks the server for, on top of GMCP_SUPPORTS. Set from
+        # the world config before connect; the handshake declares the two together. Empty for a
+        # world with no extras and in web mode, which has no world file, so only the base is sent.
+        self.extra_gmcp_supports: tuple[str, ...] = ()
 
     @property
     def parser(self) -> TelnetParser:
@@ -371,8 +391,9 @@ class MudConnection:
     def _send_gmcp_handshake(self) -> None:
         hello = json.dumps({"client": CLIENT_NAME, "version": __version__})
         self.send_subnegotiation(T.OPT_GMCP, b"Core.Hello " + hello.encode())
+        packages = gmcp_supports_with(self.extra_gmcp_supports)
         self.send_subnegotiation(
-            T.OPT_GMCP, b"Core.Supports.Set " + json.dumps(list(GMCP_SUPPORTS)).encode()
+            T.OPT_GMCP, b"Core.Supports.Set " + json.dumps(packages).encode()
         )
 
     def _send_naws(self, columns: int, rows: int) -> None:
