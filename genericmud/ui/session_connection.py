@@ -87,24 +87,7 @@ class SessionConnectionMixin:
         self.app.on_focus_changed(self._focused)  # what the window said before this existed
         self.app.asker = self._ask_from_pack
         self.app.pack_window = self  # packs' clipboard, command box, notepads and links
-        # The address this session reaches may serve its media even on localhost or the LAN.
-        self.app.media.trusted_address = self._connection.peer_address
-        # One codec for both directions: commands go out in the encoding output is read in.
-        self._connection.text_codec = self.app.codec
-        # Seed the persisted speech toggles; changes flow back out through pref_sink.
-        self.app.follow_mode = self._prefs.follow_mode
-        self.app.interrupt_mode = self._prefs.interrupt_mode
-        self.app.autoretype = self._prefs.autoretype
-        if self._on_pref is not None:
-            self.app.pref_sink = self._on_pref
-        self._connection._on_event = self.app.on_telnet_event
-        self._connection.configure_reconnect(
-            self._prefs.auto_reconnect, self._prefs.reconnect_interval,
-        )
-        # A reconnect the transport starts by itself asks where to dial, so an edited world
-        # applies to a drop nobody asked for as well as to Ctrl+D.
-        self._connection.set_target_provider(self._target_for_reconnect)
-        self._connection.on_status = self.app.on_connection_status
+        self._wire_up_connection()
         self.app.apply_world_settings(self.world)  # command stacking and logging
         if self.world.sounds:  # point @sppath at the world's sound folder before packs load
             self.app.engine.set_var("sppath", self.world.sounds)
@@ -151,6 +134,33 @@ class SessionConnectionMixin:
             # Either way the first attempt is over, so the command box can now tell a real
             # disconnect from a handshake still in flight.
             self._connect_finished = True
+
+    def _wire_up_connection(self) -> None:
+        """Hook the freshly built connection and app together before connecting: the media
+        address, the shared text codec, the world's extra GMCP packages, event delivery, the
+        persisted speech toggles, and reconnect. Runs once per tab, after EngineApp is built."""
+        # The address this session reaches may serve its media even on localhost or the LAN.
+        self.app.media.trusted_address = self._connection.peer_address
+        # One codec for both directions: commands go out in the encoding output is read in.
+        self._connection.text_codec = self.app.codec
+        # Extra GMCP packages this world asks for are declared in the connect handshake, so set
+        # them before connecting. Read once per tab, as the Sounds folder is, not re-synced on a
+        # reconnect to an edited world.
+        self._connection.extra_gmcp_supports = self.world.gmcp_supports
+        # Seed the persisted speech toggles; changes flow back out through pref_sink.
+        self.app.follow_mode = self._prefs.follow_mode
+        self.app.interrupt_mode = self._prefs.interrupt_mode
+        self.app.autoretype = self._prefs.autoretype
+        if self._on_pref is not None:
+            self.app.pref_sink = self._on_pref
+        self._connection._on_event = self.app.on_telnet_event
+        self._connection.configure_reconnect(
+            self._prefs.auto_reconnect, self._prefs.reconnect_interval,
+        )
+        # A reconnect the transport starts by itself asks where to dial, so an edited world
+        # applies to a drop nobody asked for as well as to Ctrl+D.
+        self._connection.set_target_provider(self._target_for_reconnect)
+        self._connection.on_status = self.app.on_connection_status
 
     def _send(self, text: str) -> None:
         try:

@@ -5,6 +5,7 @@ tomllib is read-only, so saving hand-writes the small, well-defined schema.
 
 from __future__ import annotations
 
+import re
 import sys
 import tomllib
 import unicodedata
@@ -33,6 +34,17 @@ CONNECT_METHODS = ("none", "prompts", "mxp", "mush", "diku")
 # nothing would be worse than one that never offered. It also keeps the setting honest --
 # nobody gets a login method they didn't choose.
 DEFAULT_CONNECT_METHOD = "none"
+
+# Extra GMCP packages a world may ask the server for, beyond the base set the client always
+# requests (transport/connection.py). A server streams only packages a client declares, so
+# this is how a world's own scripts or a soundpack reach data the base set leaves out, like
+# StickMUD's Char.Cooldowns or Game modules. Each entry is a package name with an optional
+# version that defaults to 1. Capped so a shared world file can't bloat the handshake, and the
+# version is clamped to keep a hand-typed number sane.
+GMCP_SUPPORTS_MAX = 32
+GMCP_SUPPORTS_MAX_VERSION = 99
+# A GMCP package name: dot-separated words, each starting with a letter (Char, Char.Cooldowns).
+_GMCP_PACKAGE = re.compile(r"\A[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*\Z")
 
 
 @dataclass
@@ -91,6 +103,12 @@ class World:
     # expect the client to have this configured, the same way MSP's U= expects a sounds
     # location -- without one an image can't be located, and is quietly dropped.
     images_url: str = ""
+    # Extra GMCP packages to ask the server for, on top of the base set the client always
+    # requests. Lets a world's own scripts or a soundpack read data the base set leaves out,
+    # like StickMUD's Char.Cooldowns or Game modules (issue #154). Each is "Package" or
+    # "Package N" (version defaults to 1). Hand-edited in the world's TOML today; it takes
+    # effect on a fresh tab, as a Sounds folder does, since it is read at the connect handshake.
+    gmcp_supports: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         self.encoding = normalize_encoding(self.encoding)
@@ -99,6 +117,7 @@ class World:
         self.connect_method = normalize_connect_method(self.connect_method)
         self.post_connect_commands = normalize_post_connect(self.post_connect_commands)
         self.images_url = normalize_images_url(self.images_url)
+        self.gmcp_supports = normalize_gmcp_supports(self.gmcp_supports)
         # No real world name or host has a control character in it, and one gets in easily:
         # a shared world zip can carry a newline, Ctrl+Backspace in a Windows edit box
         # types a DEL. Keep them out of the name every rule, map and folder is filed under.
@@ -157,6 +176,44 @@ def normalize_images_url(value: object) -> str:
     """
     text = value.strip() if isinstance(value, str) else ""
     return text if text.lower().startswith(("http://", "https://")) else ""
+
+
+def normalize_gmcp_supports(value: object) -> tuple[str, ...]:
+    """A world's extra GMCP packages, each as "Package N", with bad, duplicate and
+    over-the-cap entries dropped.
+
+    Reads a TOML array of strings, each a package name with an optional version:
+    "Char.Cooldowns" (version 1) or "Char.Cooldowns 2". A server streams only the packages a
+    client declares, so this is how a world asks for ones beyond the base set. An entry that
+    isn't a package name, carries a version that isn't a number in range, or repeats a package
+    already listed is left out rather than sent to the server.
+    """
+    if not isinstance(value, (list, tuple)):
+        return ()
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str):
+            continue
+        parts = _without_control_characters(item).split()
+        if len(parts) not in (1, 2):
+            continue
+        name = parts[0]
+        if not _GMCP_PACKAGE.match(name) or name in seen:
+            continue
+        version = 1
+        if len(parts) == 2:
+            try:
+                version = int(parts[1])
+            except ValueError:
+                continue
+        if not 1 <= version <= GMCP_SUPPORTS_MAX_VERSION:
+            continue
+        seen.add(name)
+        cleaned.append(f"{name} {version}")
+        if len(cleaned) >= GMCP_SUPPORTS_MAX:
+            break
+    return tuple(cleaned)
 def parse_port(value: object) -> int:
     """Return a valid TCP port, or raise ``ValueError`` with a user-facing message."""
     if isinstance(value, bool):
@@ -239,9 +296,22 @@ def load_worlds(path: Path | None = None) -> list[World]:
                 mxp=entry.get("mxp") is not False,
                 pueblo=entry.get("pueblo") is True,
                 images_url=normalize_images_url(entry.get("images_url")),
+                gmcp_supports=normalize_gmcp_supports(entry.get("gmcp_supports")),
             )
         )
     return worlds
+
+
+def _gmcp_supports_lines(world: World) -> list[str]:
+    """The world file's ``gmcp_supports`` line, or nothing when the world asks for no extras.
+
+    An array of "Package N" strings, kept out of ``save_worlds`` so the long serializer doesn't
+    grow another branch for every optional setting added over time.
+    """
+    if not world.gmcp_supports:
+        return []
+    items = ", ".join(_quote(package) for package in world.gmcp_supports)
+    return [f"gmcp_supports = [{items}]"]
 
 
 def save_worlds(worlds: list[World], path: Path | None = None) -> None:
@@ -295,6 +365,7 @@ def save_worlds(worlds: list[World], path: Path | None = None) -> None:
             lines.append("pueblo = true")
         if world.images_url:
             lines.append(f"images_url = {_quote(world.images_url)}")
+        lines.extend(_gmcp_supports_lines(world))
         blocks.append("\n".join(lines))
     atomic_write_text(target, "\n\n".join(blocks) + "\n")
 
