@@ -835,7 +835,12 @@ def test_web_renderer_keeps_getting_the_bare_name(tmp_path):
 
 
 def test_client_media_is_advertised():
-    assert "Client.Media 1" in GMCP_SUPPORTS
+    # The client handles the whole Client.Media v2 set (Pause, Update, Listener, and a Play's
+    # direction and pan, resume as a Play that continues), so it declares version 2. A server
+    # like StickMUD that holds its v2 messages back from a client that only declared version 1
+    # would never send a pause this client could play. Issue #153.
+    assert "Client.Media 2" in GMCP_SUPPORTS
+    assert "Client.Media 1" not in GMCP_SUPPORTS
 
 
 def test_client_media_play_downloads_from_the_default_url(tmp_path):
