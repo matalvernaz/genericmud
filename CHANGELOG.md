@@ -8,6 +8,30 @@ fails the build on purpose.
 
 Entries start at 0.7.1. Earlier releases were tagged before this file existed.
 
+## 0.34.0 — 2026-12-28
+
+**Sounds the MUD controls**, reported by mpconley
+
+* A sound the MUD asks to pause now pauses on MUDs that check which version of the media
+  messages a client says it understands, StickMUD among them. genericMud has understood the
+  newer messages for a while, pausing among them, but told the MUD it only knew the older
+  set, so StickMUD never sent a pause and the sound played on. Nothing changes on a MUD that
+  doesn't check.
+
+**More GMCP data for a world**, suggested by mpconley
+
+* A world can ask its MUD for more data than the standard set. genericMud asks every MUD for
+  the same few GMCP packages, and many MUDs send only what's asked for, so a world's scripts
+  or a soundpack never saw the rest: on StickMUD that's cooldowns, defences and the Game
+  data, which is what a soundpack needs to say "bash is ready". Add a line to that world in
+  worlds.toml, such as gmcp_supports = ["Char.Cooldowns", "Game 2"], and open the world in a
+  new tab. Each entry is a package name, with a version number after a space if the MUD wants
+  one. The extra values show in MUD variables (Ctrl+Shift+V) and reach MUD data rules and
+  scripts.
+* The list adds to the standard set and can't change it, so a world can't switch off
+  something genericMud itself relies on. There's no box for it in the world's details yet,
+  and exporting a world leaves the list out.
+
 ## 0.33.0 — 2026-12-18
 
 **Speech, soundpacks and logging in**, from MasterJake00
