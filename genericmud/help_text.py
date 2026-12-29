@@ -160,6 +160,7 @@ Type /pack yes to add the offered pack, or /pack no to stop being asked about th
 Nothing is downloaded until you say yes.
 Where a pack and your own rules use the same key or alias, yours wins.
 A pack switches only its own rules, and can't reach your other open worlds.
+A pack that needs extra GMCP data from the MUD asks for it itself, as soon as it's on.
 If a new version won't load, the old one keeps running.
 Type /pack to hear which pack this world has and whether it's on.
 Import a World is different: it makes the zip's rules your own.

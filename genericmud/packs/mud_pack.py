@@ -9,7 +9,8 @@ touching anything the player made, and the player can turn it off or take it out
 
 Layout, in the world's folder (``userpacks/<world>``)::
 
-    mud-pack/              the pack: rules.json, sounds/..., scripts/*.lua, origin.json
+    mud-pack/              the pack: rules.json, sounds/..., scripts/*.lua, origin.json,
+                           gmcp-supports.json
     mud-pack-state.json    whether the player turned it off, and the offers they turned down
 
 The pack runs as a scripting space of its own, like a MUSHclient plugin (see
@@ -29,7 +30,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from genericmud.config.atomic import atomic_write_text
-from genericmud.config.worlds import World
+from genericmud.config.worlds import World, normalize_gmcp_supports
 from genericmud.packs.store import PackError, extract_pack
 from genericmud.packs.user_rules import (
     MAX_PACK_RULES_BYTES,
@@ -44,6 +45,9 @@ from genericmud.scripting.user_scripts import SCRIPTS_DIRNAME, normalize_script_
 LAYER_DIRNAME = "mud-pack"
 STATE_FILENAME = "mud-pack-state.json"
 ORIGIN_FILENAME = "origin.json"
+# The extra GMCP packages the pack's world.json asks the MUD for (issue #154). Kept inside the
+# pack, like its origin, so it is replaced, rolled back and removed with the pack it belongs to.
+GMCP_SUPPORTS_FILENAME = "gmcp-supports.json"
 _STAGING_DIRNAME = "mud-pack.staging"
 _OLD_DIRNAME = "mud-pack.old"
 # Written just before a swap and deleted when it is settled: while it is there, the new pack
@@ -282,6 +286,22 @@ def read_origin(world_dir: Path) -> Origin | None:
     )
 
 
+def gmcp_supports(world_dir: Path) -> tuple[str, ...]:
+    """The extra GMCP packages this world's installed pack asks the MUD for.
+
+    None when there is no pack, when it was installed before packs kept this, or when the note
+    can't be read. Cleaned on the way out as well as on the way in, since the file sits in a
+    folder anything could have written to.
+    """
+    path = layer_dir(world_dir) / GMCP_SUPPORTS_FILENAME
+    try:
+        if path.stat().st_size > _MAX_STATE_BYTES:
+            return ()
+        return normalize_gmcp_supports(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return ()
+
+
 def has_pack(world_dir: Path) -> bool:
     return layer_dir(world_dir).is_dir()
 
@@ -421,6 +441,8 @@ def install(staged: StagedPack, world_dir: Path, origin: Origin) -> Installed:
     try:
         shutil.copytree(staged.root, staging)
         atomic_write_text(staging / ORIGIN_FILENAME, json.dumps(asdict(origin), indent=2))
+        wanted = normalize_gmcp_supports(staged.meta.get("gmcp_supports"))
+        atomic_write_text(staging / GMCP_SUPPORTS_FILENAME, json.dumps(list(wanted)))
         layer, old = layer_dir(world_dir), world_dir / _OLD_DIRNAME
         replaced = layer.exists()
         atomic_write_text(world_dir / _PENDING_FILENAME, json.dumps({"replaced": replaced}))

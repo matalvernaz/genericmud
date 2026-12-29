@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from genericmud.app.autologin import AutologinMixin
+from genericmud.app.gmcp_requests import GmcpRequestsMixin
 from genericmud.app.incoming_text import IncomingTextMixin
 from genericmud.app.key_actions import KeyActionsMixin
 from genericmud.app.links import LinksMixin
@@ -87,6 +88,7 @@ def _default_schedule(delay: float, callback: Callable[[], None]) -> object | No
 class EngineApp(
     IncomingTextMixin,
     MudDataMixin,
+    GmcpRequestsMixin,
     ServerMediaMixin,
     TypedCommandsMixin,
     KeyActionsMixin,

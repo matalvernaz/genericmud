@@ -58,7 +58,7 @@ class MudPacksMixin:
     Reads: _diag, command_separator, engine, name, voice.
 
     Calls: world_files (user_rules_dir), engine_app
-    (_speak_system).
+    (_speak_system), gmcp_requests (request_new_gmcp_packages).
     """
 
     # --- where it lives, and what it may reach ---
@@ -173,6 +173,7 @@ class MudPacksMixin:
             "mud_pack.loaded", triggers=len(rules.triggers), keys=len(rules.keys),
             scripts=len(loaded),
         )
+        self.request_new_gmcp_packages()  # the data its scripts read, if we're connected
         return None
 
     def _unload_mud_pack(self) -> None:

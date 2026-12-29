@@ -71,7 +71,7 @@ def test_a_world_can_ask_for_gmcp_packages_beyond_the_base_set():
     conn = MudConnection()
     writer = _FakeWriter()
     conn._writer = writer
-    conn.extra_gmcp_supports = ("Char.Cooldowns 1", "Game 1")
+    conn.gmcp_extras = lambda: ("Char.Cooldowns 1", "Game 1")
     conn._dispatch(Negotiation(T.WILL, T.OPT_GMCP))
     sent = bytes(writer.sent)
     assert b'"Char.Cooldowns 1"' in sent

@@ -44,13 +44,14 @@ def _zip(
 
 def _app(
     tmp_path: Path, *, hub: SessionHub | None = None, downloads: dict | None = None,
-    sound_backend=None,
+    sound_backend=None, send_raw=None,
 ):
     backend = RecordingBackend()
     sent: list[str] = []
     app = EngineApp(
         VoiceRouter(backend, clock=lambda: 0.0),
         send=sent.append,
+        send_raw=send_raw,
         post=[].append,
         keymap={},
         packs=PackStore(tmp_path / "soundpacks"),

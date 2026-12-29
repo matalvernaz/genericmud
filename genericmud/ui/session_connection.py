@@ -143,10 +143,12 @@ class SessionConnectionMixin:
         self.app.media.trusted_address = self._connection.peer_address
         # One codec for both directions: commands go out in the encoding output is read in.
         self._connection.text_codec = self.app.codec
-        # Extra GMCP packages this world asks for are declared in the connect handshake, so set
-        # them before connecting. Read once per tab, as the Sounds folder is, not re-synced on a
-        # reconnect to an edited world.
-        self._connection.extra_gmcp_supports = self.world.gmcp_supports
+        # Extra GMCP packages are declared in the connect handshake, so say where they come
+        # from before connecting. The world's own list is read once per tab, as the Sounds
+        # folder is, not re-synced on a reconnect to an edited world; its pack's is read at
+        # each handshake, so a pack added since is asked for after a reconnect too.
+        self.app.world_gmcp_supports = self.world.gmcp_supports
+        self._connection.gmcp_extras = self.app.handshake_gmcp_supports
         # Seed the persisted speech toggles; changes flow back out through pref_sink.
         self.app.follow_mode = self._prefs.follow_mode
         self.app.interrupt_mode = self._prefs.interrupt_mode

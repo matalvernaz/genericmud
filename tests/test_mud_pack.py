@@ -141,6 +141,54 @@ def test_install_puts_the_pack_and_its_origin_in_place(tmp_path):
     assert sorted(path.name for path in world_dir.iterdir()) == [mud_pack.LAYER_DIRNAME]
 
 
+# --- the GMCP packages a pack asks for (issue #154) ---
+
+
+def _asking_zip(folder, wanted):
+    """A pack zip whose world.json asks for ``wanted`` as its gmcp_supports."""
+    folder.mkdir(parents=True, exist_ok=True)
+    meta = json.dumps({**_META, "gmcp_supports": wanted})
+    return _pack_zip(folder, **{"world.json": meta})
+
+
+def test_an_installed_pack_keeps_the_gmcp_packages_its_world_json_asks_for(tmp_path):
+    world_dir = tmp_path / "w"
+    staged = _stage(tmp_path, _asking_zip(tmp_path / "zip", ["Char.Cooldowns", "Game 2", 7, "no"]))
+    mud_pack.install(staged, world_dir, mud_pack.Origin(url="", version="1", via="file")).keep()
+    # Cleaned as a worlds.toml line is, and "no" is a package name as far as anyone can tell.
+    assert mud_pack.gmcp_supports(world_dir) == ("Char.Cooldowns 1", "Game 2", "no 1")
+
+
+def test_the_gmcp_packages_go_back_with_the_old_pack_and_out_with_a_removed_one(tmp_path):
+    world_dir = tmp_path / "w"
+    origin = mud_pack.Origin(url="", version="1", via="file")
+    first = _stage(tmp_path / "a", _asking_zip(tmp_path / "a", ["Char.Cooldowns"]))
+    mud_pack.install(first, world_dir, origin).keep()
+    second = _stage(tmp_path / "b", _asking_zip(tmp_path / "b", ["Game"]))
+    installed = mud_pack.install(second, world_dir, origin)
+    assert mud_pack.gmcp_supports(world_dir) == ("Game 1",)
+    installed.undo()
+    assert mud_pack.gmcp_supports(world_dir) == ("Char.Cooldowns 1",)
+    assert mud_pack.remove(world_dir)
+    assert mud_pack.gmcp_supports(world_dir) == ()
+
+
+@pytest.mark.parametrize(
+    "note", [None, "not json", '"Char.Cooldowns"', "[" + '"A.B", ' * 40_000 + '"A.C"]'],
+    ids=["missing", "damaged", "not-a-list", "huge"],
+)
+def test_a_pack_whose_gmcp_note_cant_be_used_asks_for_nothing(tmp_path, note):
+    # A pack put in by a version before packs kept this has no note at all.
+    world_dir = tmp_path / "w"
+    staged = _stage(tmp_path, _pack_zip(tmp_path))
+    mud_pack.install(staged, world_dir, mud_pack.Origin(url="", version="1", via="file")).keep()
+    path = world_dir / mud_pack.LAYER_DIRNAME / mud_pack.GMCP_SUPPORTS_FILENAME
+    path.unlink()
+    if note is not None:
+        path.write_text(note, encoding="utf-8")
+    assert mud_pack.gmcp_supports(world_dir) == ()
+
+
 def test_undo_puts_the_old_pack_back(tmp_path):
     world_dir = tmp_path / "w"
     first = mud_pack.Origin(url="https://x/1.zip", version="1", via="list")

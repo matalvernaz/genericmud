@@ -798,7 +798,8 @@ If a MUD offers more that your scripts or a soundpack want, such as StickMUD's
 package name, with an optional version number after a space (1 if you leave it
 off). It takes effect the next time you open the world in a new tab. The list
 goes into the zip when you export the world, so whoever imports it gets the same
-data.
+data. A genericMud pack that needs more asks for it itself, so this line is for
+your own scripts.
 
 Some data a MUD only sends when asked for it by name. A script asks with
 `mud.send_gmcp("Char.Skills.Get", {group = "combat"})`, described in the
@@ -950,6 +951,11 @@ the new one won't load, the old one keeps running and you're told why.
   of that world.
 - `/pack remove` takes the pack out.
 
+A pack that reads GMCP data genericMud doesn't ask a MUD for by itself, like
+cooldowns or defences, asks for it itself. That happens whenever the pack is on,
+and straight away when you add it or turn it on while connected, so there is
+nothing to edit and no need to reconnect.
+
 **File → Import a World** is different: it makes the zip's rules your own, to
 change however you like, and a pack you add later sits beside them.
 
@@ -970,6 +976,13 @@ whenever the pack changes: a player is asked again about a version they haven't
 added or turned down. Only the first offer in a session counts, the address has
 to be `https`, and Mudlet packages (`.mpackage` and the like) are ignored, so
 send Mudlet its own package and genericMud the zip.
+
+If your scripts read GMCP packages beyond the standard set genericMud asks for,
+add a `gmcp_supports` line to the world in `worlds.toml` before you export it,
+such as `gmcp_supports = ["Char.Cooldowns", "Game 2"]`. The list goes into the
+zip's `world.json`, and every player's client asks your MUD for those packages
+while the pack is on. A pack can add packages but can't change the version of
+one in the standard set.
 
 If the MUD drives the sounds itself (many do, over MSP or GMCP `Client.Media`),
 there's nothing to install: genericMud plays what the MUD asks for. Sounds are
