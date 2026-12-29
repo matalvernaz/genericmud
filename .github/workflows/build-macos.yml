@@ -1,9 +1,8 @@
 name: build-macos
 
-# A push to main builds on Linux and Windows only. The Mac build runs on our own Mac, which takes
-# pushed tags and runs started by hand, so run this by hand on a branch before tagging it.
 on:
   push:
+    branches: [ main ]
     tags: [ 'v*' ]
   workflow_dispatch:
 
@@ -15,17 +14,21 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # The Python that .python-version pins comes from uv, never from whatever the Mac has installed.
+  UV_PYTHON_PREFERENCE: only-managed
+
 jobs:
-  # Our own Mac, because GitHub often has none to give ("The job was not acquired by Runner of type
-  # hosted"). If it is off, the job waits for it, for up to a day. It stops any other kind of run
-  # before the first step, a pull request above all, so do not add a trigger here for one.
+  # GitHub often has no Mac to give ("The job was not acquired by Runner of type hosted"). When none has
+  # taken this job after 11 minutes, macos-backup cancels it and builds on our own Mac. The run then ends
+  # as "cancelled", though everything in it worked.
   macos:
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: macos-latest
     timeout-minutes: 60
-    env:
-      # The Python that .python-version pins comes from uv, never from whatever the Mac has installed.
-      UV_PYTHON_PREFERENCE: only-managed
-    steps:
+    concurrency: &one_mac_build
+      group: mac-build-${{ github.run_id }}
+      cancel-in-progress: true
+    steps: &steps
       - uses: actions/checkout@v7
       # uv provisions the interpreter itself (.python-version pins 3.12), so there's no
       # setup-python step; the cache keys off uv.lock, which pins every resolved version.
@@ -107,3 +110,36 @@ jobs:
             --notes-file release_notes.md \
           || gh release upload "$TAG" dist/genericMud-macos.zip \
             --repo "$GITHUB_REPOSITORY" --clobber
+
+  wait-for-mac:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      found: ${{ steps.wait.outputs.found }}
+    steps:
+      - uses: matalvernaz/quality-gate/wait-for-runner@v1
+        id: wait
+        with:
+          job: macos
+
+  # If our own Mac is off, this waits for it, for up to a day.
+  # That Mac takes only pushed tags and runs started by hand. It stops anything else before the first step,
+  # a pull request above all, so do not add a trigger here for one.
+  macos-backup:
+    needs: wait-for-mac
+    if: ${{ needs.wait-for-mac.outputs.found == 'false' && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') }}
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 60
+    concurrency: *one_mac_build
+    steps: *steps
+
+  # Our own Mac doesn't build a push to main, so one that finds no Mac goes without. This cancels the job
+  # still waiting for one, before GitHub gives up on it and fails the run. The tag gets its Mac build.
+  no-mac-for-this-push:
+    needs: wait-for-mac
+    if: ${{ needs.wait-for-mac.outputs.found == 'false' && github.ref_type == 'branch' && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    concurrency: *one_mac_build
+    steps:
+      - run: echo "::warning::GitHub had no Mac for this push, so it was not built or tested on one."
