@@ -49,6 +49,7 @@ from genericmud.scripting.lua_runtime import (
     install_pack_require,
     make_sandboxed_runtime,
 )
+from genericmud.scripting.lua_values import from_lua
 from genericmud.scripting.mushclient_audio import AudioDll
 from genericmud.scripting.mushclient_bass import BassWrapper
 from genericmud.scripting.mushclient_rules import (
@@ -1009,18 +1010,6 @@ class MushclientPack:
         modules that can be called as functions, with decode.decode and encode.encode inside.
         Packs use both ways, and require "json.decode" and "json.encode" on their own.
         """
-
-        def from_lua(value: object):
-            if not hasattr(value, "items"):
-                return value
-            items = list(value.items())
-            integer_keys = [key for key, _item in items if isinstance(key, int)]
-            if len(integer_keys) == len(items) and sorted(integer_keys) == list(
-                range(1, len(items) + 1)
-            ):
-                by_key = dict(items)
-                return [from_lua(by_key[index]) for index in range(1, len(items) + 1)]
-            return {str(key): from_lua(item) for key, item in items}
 
         def decode(value="", *_a):
             return self._to_lua_value(json.loads(str(value)))

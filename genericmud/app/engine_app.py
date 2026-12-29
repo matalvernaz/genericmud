@@ -549,6 +549,7 @@ class EngineApp(
         self._mxp = MxpParser(mark_links=True)
         self._mxp_continues = False
         self._release_mxp_hold()
+        self.engine.gmcp_on = False  # and GMCP waits for this socket's server to offer it
         self._pueblo = PuebloParser(mark_links=True)  # and Pueblo waits to be told again
         self._pueblo_links_noted = False
         self._pueblo_image_noted = False

@@ -29,6 +29,7 @@ from lupa import LuaRuntime
 from genericmud.automation.engine import MatchContext
 from genericmud.scripting.api import ScriptApi, history_text
 from genericmud.scripting.guard import ScriptGuard, ScriptTimeout, error_reason
+from genericmud.scripting.lua_values import from_lua
 
 _MAX_COMMANDS_PER_CALL = 100
 
@@ -319,6 +320,7 @@ class MudTable:
         # ScriptApi methods already carry the right defaults, so bind directly.
         mud.send = api.send
         mud.execute = api.execute
+        mud.send_gmcp = self._lua_send_gmcp()
         mud.command = self._lua_command()
         mud.echo = api.echo
         mud.file = self._lua_file()
@@ -402,6 +404,22 @@ class MudTable:
             for command in expanded:
                 if command.strip():
                     api.send(command)
+
+        return factory
+
+    def _lua_send_gmcp(self):
+        """mud.send_gmcp(name, data?) -> true, or false and why: one GMCP message to the MUD.
+
+        ``data`` is a table (sent as JSON), text, a number or a boolean; leave it out to send
+        the name alone. False comes back with the reason when the message can't go right now:
+        the MUD isn't connected, or it never switched GMCP on. A Core message, or a name that
+        isn't one, is an error, since the script can never send those.
+        """
+        api = self._api
+
+        def factory(name, data=None):
+            refusal = api.send_gmcp(name, from_lua(data))
+            return True if refusal is None else (False, refusal)
 
         return factory
 

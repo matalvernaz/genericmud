@@ -19,6 +19,8 @@ from pathlib import Path
 from genericmud.automation.channels import ChannelPolicy
 from genericmud.automation.engine import AutomationEngine, Callback
 from genericmud.automation.variables import format_value
+from genericmud.protocol import telnet as T
+from genericmud.protocol.gmcp import encode_gmcp, link_refusal
 from genericmud.render.ansi import strip_ansi
 from genericmud.safepath import inside, is_absolute, is_traversal, is_unc, real_path
 
@@ -314,6 +316,18 @@ class ScriptApi:
         SendPkt's contract), so no wrapping or escaping happens here.
         """
         self._engine.sink.send_packet(data)
+
+    def send_gmcp(self, package: object, data: object = None) -> str | None:
+        """Send one GMCP message to the MUD; None, or why it can't go right now.
+
+        A message that could never go (a Core one, a name that isn't one, data JSON can't
+        carry) raises GmcpRefused instead: that is the script's mistake, and is spoken as one.
+        """
+        payload = encode_gmcp(package, data)
+        refusal = link_refusal(self._engine.connected, self._engine.gmcp_on)
+        if refusal is None:
+            self.send_packet(T.subnegotiation(T.OPT_GMCP, payload))
+        return refusal
 
     def echo(self, text: str, channel: str = "main") -> None:
         self._engine.sink.echo(str(text), channel)

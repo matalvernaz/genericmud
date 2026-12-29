@@ -411,6 +411,10 @@ mud.timer(2.0, function() mud.command("look") end)
 mud.set_channel(name, {speak=true, display=true, interrupt=false})
 mud.file(channel, text) adds a line to a channel's history, not shown or spoken.
 The output review keys pass over a filed line; the channel keys read it.
+mud.send_gmcp(name, data) sends the MUD a GMCP message, such as
+mud.send_gmcp("Char.Skills.Get", {group = "combat"}). The data can be left out.
+It gives back true, or false and the reason when the message can't go right now.
+Core messages can't be sent; for more data from the MUD, use gmcp_supports.
 mud.send_to(session, command), mud.broadcast(command), mud.sessions()
 
 Scripts are sandboxed and time-limited. They cannot read arbitrary files, start

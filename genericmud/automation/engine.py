@@ -527,6 +527,9 @@ class AutomationEngine:
         # something said "once per outage" can tell a new outage from the one it already reported.
         self._connected = True
         self.outages = 0
+        # Whether the MUD has switched GMCP on for this socket: a script's mud.send_gmcp sends
+        # nothing until it has. Off again on a reconnect, until the new socket's server offers it.
+        self.gmcp_on = False
         self.diag: DiagnosticLog | None = None  # sound-path trace (set by the app)
         # The player's own sounds folder for this world (set by the window before packs
         # load). Unlike @sppath, which any pack can set, it is trusted for sound paths.

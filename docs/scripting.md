@@ -385,6 +385,35 @@ end, {changes = true})
 - Start the name with `gmcp.`, `msdp.` or `mssp.` to hear only that protocol.
   Names match in any case.
 
+## Send GMCP to the MUD
+
+`mud.send_gmcp` sends the MUD one GMCP message: a name, and the data that goes
+with it. Some MUDs only send a thing when asked, like the skills in a group or
+who is on a channel, and this is how a script asks.
+
+```lua
+mud.alias("skills *", function(line, captures)
+    local sent, why = mud.send_gmcp("Char.Skills.Get", {group = captures[1]})
+    if not sent then
+        mud.speak("Skills not asked for: " .. why)
+    end
+end)
+```
+
+- The data is a table, text, a number, or `true` or `false`. A table whose keys
+  count 1, 2, 3 goes out as a list, and any other as named values. Leave the
+  data out to send the name alone: `mud.send_gmcp("Comm.Channel.Players")`.
+- Text goes out as a JSON string, with the quotes added for you, so
+  `mud.send_gmcp("Comm.Channel.Enable", "ooc")` sends `Comm.Channel.Enable "ooc"`.
+- It gives back `true` when the message went. When it can't go right now it
+  gives back `false` and the reason: the MUD isn't connected, or it never
+  switched GMCP on.
+- `Core` messages can't be sent, and trying is a script error. genericMud sends
+  those itself, and a script that sent its own `Core.Supports` could switch off
+  data the client needs. To get more packages from the MUD, list them in the
+  world's `gmcp_supports` instead (see the README's MUD variables section).
+- Your MUD's GMCP documentation says which messages it answers.
+
 ## Combine captures, script values, and MUD data
 
 One command group can use all three sources:
@@ -877,6 +906,7 @@ Variables and MUD data:
 - `mud.delete_var(name)`
 - `mud.get_mud_var(name [, default])`
 - `mud.mud_vars()`
+- `mud.send_gmcp(name [, data])`
 
 Sound and channels:
 

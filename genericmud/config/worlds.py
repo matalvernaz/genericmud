@@ -5,7 +5,6 @@ tomllib is read-only, so saving hand-writes the small, well-defined schema.
 
 from __future__ import annotations
 
-import re
 import sys
 import tomllib
 import unicodedata
@@ -14,6 +13,7 @@ from pathlib import Path
 
 from genericmud.config.atomic import atomic_write_text
 from genericmud.protocol.charset import AUTO, normalize_encoding
+from genericmud.protocol.gmcp import PACKAGE_NAME
 
 MIN_PORT = 1
 MAX_PORT = 65535
@@ -43,8 +43,6 @@ DEFAULT_CONNECT_METHOD = "none"
 # version is clamped to keep a hand-typed number sane.
 GMCP_SUPPORTS_MAX = 32
 GMCP_SUPPORTS_MAX_VERSION = 99
-# A GMCP package name: dot-separated words, each starting with a letter (Char, Char.Cooldowns).
-_GMCP_PACKAGE = re.compile(r"\A[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*\Z")
 
 
 @dataclass
@@ -199,7 +197,7 @@ def normalize_gmcp_supports(value: object) -> tuple[str, ...]:
         if len(parts) not in (1, 2):
             continue
         name = parts[0]
-        if not _GMCP_PACKAGE.match(name) or name in seen:
+        if not PACKAGE_NAME.match(name) or name in seen:
             continue
         version = 1
         if len(parts) == 2:

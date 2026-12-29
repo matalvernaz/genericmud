@@ -165,33 +165,31 @@ class IncomingTextMixin:
             # The MUD's own end of a record: what comes next starts a line of its own, even
             # when an idle flush had already shown everything before it.
             self._mxp_continues = False
-        elif (
-            isinstance(event, T.Negotiation)
-            and event.command == T.WILL
-            and event.option == T.OPT_MSDP
-        ):
-            # Server offers MSDP (once per connection, so a reconnect re-arms too).
-            self._msdp_offered = True
-            self._dispatch_msdp_start()
-        elif (
-            isinstance(event, T.Negotiation)
-            and event.option == T.OPT_MXP
-            and event.command in (T.WILL, T.WONT)
-        ):
-            self._mxp_negotiated = event.command == T.WILL
-            if not self._mxp_negotiated:
+        elif isinstance(event, T.Negotiation) and event.command in (T.WILL, T.WONT):
+            # DO and DONT ask about our side of an option (whether WE echo): not these.
+            self._server_option_changed(event.option, event.command == T.WILL)
+
+    def _server_option_changed(self, option: int, on: bool) -> None:
+        """The MUD switched one of its options on (WILL) or off (WONT)."""
+        if option == T.OPT_MSDP:
+            if on:
+                # Server offers MSDP (once per connection, so a reconnect re-arms too).
+                self._msdp_offered = True
+                self._dispatch_msdp_start()
+        elif option == T.OPT_MXP:
+            self._mxp_negotiated = on
+            if not on:
                 self._mxp = MxpParser(mark_links=True)
                 self._release_mxp_hold()
-        elif (
-            isinstance(event, T.Negotiation)
-            and event.option == T.OPT_ECHO
-            and event.command in (T.WILL, T.WONT)  # DO/DONT ask whether WE echo: not this
-        ):
+        elif option == T.OPT_ECHO:
             # The server takes over echo (IAC WILL ECHO) right before a password prompt and
             # releases it (WONT) afterward. While it holds echo, the input is hidden: keep it
             # out of the session log, the command history, and the autoretype buffer
             # (_dispatch_secret says when it goes out exactly as typed).
-            self._set_input_masked(event.command == T.WILL, reason="mud")
+            self._set_input_masked(on, reason="mud")
+        elif option == T.OPT_GMCP:
+            # What a script may send follows this: no GMCP goes to a MUD that never offered it.
+            self.engine.gmcp_on = on
 
     def _unread_text_asks_for_password(self) -> bool:
         """Whether text from the MUD that isn't a finished line yet asks for a password.

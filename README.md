@@ -800,6 +800,10 @@ off). It takes effect the next time you open the world in a new tab. The list
 goes into the zip when you export the world, so whoever imports it gets the same
 data.
 
+Some data a MUD only sends when asked for it by name. A script asks with
+`mud.send_gmcp("Char.Skills.Get", {group = "combat"})`, described in the
+scripting guide.
+
 **Most recent first** puts what the MUD sent last at the top, and each line says
 how long ago it arrived, so you can do something in the game, refresh, and see
 which values just changed. **Watch this** makes a MUD data rule for the value
