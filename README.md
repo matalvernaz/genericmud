@@ -796,7 +796,9 @@ If a MUD offers more that your scripts or a soundpack want, such as StickMUD's
 `Char.Cooldowns` or `Game` data, add a `gmcp_supports` line to that world in your
 `worlds.toml`: `gmcp_supports = ["Char.Cooldowns", "Game 2"]`. Each entry is a
 package name, with an optional version number after a space (1 if you leave it
-off). It takes effect the next time you open the world in a new tab.
+off). It takes effect the next time you open the world in a new tab. The list
+goes into the zip when you export the world, so whoever imports it gets the same
+data.
 
 **Most recent first** puts what the MUD sent last at the top, and each line says
 how long ago it arrived, so you can do something in the game, refresh, and see
@@ -1020,8 +1022,8 @@ your triggers, aliases, hotkeys, channels, every sound file they use, and its
 automation scripts — as one zip. Send it to a friend; they pick **File → Import
 a World** and the whole thing lands in their Connect dialog, sounds and scripts
 included. The zip says how the world logs in (the login method, never your
-username or password) and how it stacks commands, so a MUD can share a world
-that is set up the way it needs. If a world by that name is already saved, or a
+username or password), how it stacks commands, and which extra GMCP packages it
+asks the MUD for, so a MUD can share a world that is set up the way it needs. If a world by that name is already saved, or a
 login is already saved under the name, the imported world's login method is left
 on No auto-connect and you're told why: a zip can't decide where a login you
 saved is sent.

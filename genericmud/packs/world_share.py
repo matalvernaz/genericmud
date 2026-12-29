@@ -6,7 +6,7 @@ unpacks that file into the local userpacks tree and hands back a :class:`World`
 ready to save and connect. The zip layout is flat and boring on purpose::
 
     world.json      {"name", "host", "port", "tls", "encoding", "connect_method",
-                     "command_stacking", "command_separator"}
+                     "command_stacking", "command_separator", "gmcp_supports"}
     rules.json      the soundpack builder's rules (optional)
     sounds/...      cue files referenced by the rules (optional)
     scripts/*.lua   sandboxed per-world automation scripts (optional)
@@ -99,6 +99,7 @@ def world_from_meta(meta: dict, name: str | None = None) -> World:
         connect_method=meta.get("connect_method"),
         command_stacking=meta.get("command_stacking") is not False,
         command_separator=meta.get("command_separator"),
+        gmcp_supports=meta.get("gmcp_supports"),
     )
 
 
@@ -113,12 +114,15 @@ def export_world(world: World, pack_dir: Path | None, dest: Path) -> int:
     # it as much as the port. So do the way it logs in and its command stacking (issue #128):
     # a MUD sharing a world for its players knows which login method answers its prompts, and
     # neither is a secret -- the username and password stay in the credential store. The
-    # sounds folder does not travel; it's a path on this machine.
+    # extra GMCP packages travel for the same reason (issue #154): the scripts in the zip read
+    # that data, and the MUD only sends what a client asks for. The sounds folder does not
+    # travel; it's a path on this machine.
     meta = {
         "name": world.name, "host": world.host, "port": world.port, "tls": world.tls,
         "encoding": world.encoding, "connect_method": world.connect_method,
         "command_stacking": world.command_stacking,
         "command_separator": world.command_separator,
+        "gmcp_supports": list(world.gmcp_supports),
     }
     count = 1
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:

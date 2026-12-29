@@ -142,6 +142,7 @@ File menu, Export This World saves your whole setup — connection, triggers,
 sounds, and automation scripts — as one zip. A friend imports it with File
 menu, Import a World.
 The zip carries the login method and command stacking, never the login itself.
+It also carries the world's extra GMCP packages, if it asks for any.
 An imported world that replaces a saved one, or whose name already has a saved
 login, starts on No auto-connect.
 
@@ -295,6 +296,7 @@ the MUD sent last at the top, with how long ago; Watch this makes a MUD data rul
 A MUD sends a GMCP package only if the client asked for it, and genericMud asks for a
 standard set. For more that a MUD offers, add a gmcp_supports line to that world in
 worlds.toml, such as gmcp_supports = ["Char.Cooldowns", "Game 2"]; it applies on a new tab.
+Export This World puts that list in the zip, and Import a World keeps it.
 
 A MUD data rule (MUD data in the Automation Manager) acts when the MUD sends a
 value such as Char.Vitals.hp: a sound, speech, commands, and anything else its Send it

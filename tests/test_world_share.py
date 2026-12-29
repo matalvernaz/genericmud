@@ -81,7 +81,7 @@ def test_export_keeps_unicode_metadata_readable_without_rewriting_rules(tmp_path
         assert json.loads(serialized) == {
             "name": "Мир", "host": "mud.example", "port": 4000,
             "tls": True, "encoding": "cp1251", "connect_method": "none",
-            "command_stacking": True, "command_separator": ";",
+            "command_stacking": True, "command_separator": ";", "gmcp_supports": [],
         }
         assert archive.read("rules.json") == original_rules
     assert (pack / "rules.json").read_bytes() == original_rules
@@ -216,6 +216,45 @@ def test_values_that_cant_be_used_become_what_a_new_world_starts_with(tmp_path):
     assert (imported.connect_method, imported.command_stacking, imported.command_separator) == (
         "none", True, ";"
     )
+
+
+# --- the extra GMCP packages travel too (issue #154) -------------------------------------------
+
+
+def test_the_extra_gmcp_packages_travel_with_the_world(tmp_path):
+    # A MUD sharing a world for its players set it up to ask for the data its scripts read.
+    # Left out of the zip, the friend's copy connects, runs the scripts, and hears nothing.
+    world = World("StickMUD", "stickmud.com", 7680, gmcp_supports=("Char.Cooldowns", "Game 2"))
+    destination = _shared(tmp_path, world)
+    with zipfile.ZipFile(destination) as archive:
+        meta = json.loads(archive.read("world.json"))
+    assert meta["gmcp_supports"] == ["Char.Cooldowns 1", "Game 2"]
+    imported = import_world(destination, tmp_path / "userpacks")
+    assert imported.gmcp_supports == ("Char.Cooldowns 1", "Game 2")
+
+
+def test_an_older_zip_asks_for_no_extra_gmcp_packages(tmp_path):
+    imported = import_world(_zip_with(tmp_path, {"name": "Old", "host": "old.example"}),
+                            tmp_path / "userpacks")
+    assert imported.gmcp_supports == ()
+
+
+@pytest.mark.parametrize(
+    ("written", "kept"),
+    [
+        ("Char.Cooldowns", ()),  # one name on its own, not a list of them
+        ({"Char.Cooldowns": 1}, ()),
+        (["Char.Cooldowns", 7, "not a package name", "Game 0", "Game 2"],
+         ("Char.Cooldowns 1", "Game 2")),
+    ],
+    ids=["a-string", "a-table", "a-list-with-junk-in-it"],
+)
+def test_a_zips_gmcp_packages_get_the_checks_a_world_files_do(tmp_path, written, kept):
+    # The zip is somebody else's file: what it asks the MUD for goes through the same cleaning
+    # as a line typed into worlds.toml, so nothing but package names reaches the server.
+    meta = {"name": "Junk", "host": "junk.example", "gmcp_supports": written}
+    imported = import_world(_zip_with(tmp_path, meta), tmp_path / "userpacks")
+    assert imported.gmcp_supports == kept
 
 
 class _Store:
