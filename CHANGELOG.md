@@ -8,6 +8,27 @@ fails the build on purpose.
 
 Entries start at 0.7.1. Earlier releases were tagged before this file existed.
 
+## 0.35.0 — 2026-12-29
+
+**GMCP for packs and scripts**, suggested and tested by mpconley
+
+* A genericMud pack now asks the MUD for the extra GMCP data it needs. A pack that says "bash
+  is ready" reads cooldowns, and a MUD like StickMUD sends those only to a client that asked
+  for them. Until now every player had to add a line to worlds.toml by hand. Now the pack
+  carries the list, and genericMud asks whenever the pack is on, and straight away when you
+  add it or turn it on while connected. There's nothing to edit and no need to reconnect. A
+  pack can add packages, but it can't change one genericMud itself relies on.
+* Exporting a world keeps its gmcp_supports list, and importing one reads it back. 0.34.0
+  left the list out of the zip. If you publish a pack for your MUD, add the line to the world
+  before you export it.
+* A script can send the MUD a GMCP message with mud.send_gmcp, such as
+  mud.send_gmcp("Char.Skills.Get", {group = "combat"}), for the things a MUD sends only when
+  asked. It gives back true when the message went, or false and the reason when the MUD isn't
+  connected or never switched GMCP on. Core messages are refused, because genericMud sends
+  those itself and a script's own could switch off data the client needs. The scripting guide
+  says more under "Send GMCP to the MUD".
+* There's still no box for the list in a world's details. It stays a line in worlds.toml.
+
 ## 0.34.0 — 2026-12-28
 
 **Sounds the MUD controls**, reported by mpconley
