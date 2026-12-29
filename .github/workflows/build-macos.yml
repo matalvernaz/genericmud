@@ -1,8 +1,9 @@
 name: build-macos
 
+# A push to main builds on Linux and Windows only. The Mac build runs on our own Mac, which takes
+# pushed tags and runs started by hand, so run this by hand on a branch before tagging it.
 on:
   push:
-    branches: [ main ]
     tags: [ 'v*' ]
   workflow_dispatch:
 
@@ -15,8 +16,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Our own Mac, because GitHub often has none to give ("The job was not acquired by Runner of type
+  # hosted"). If it is off, the job waits for it, for up to a day. It stops any other kind of run
+  # before the first step, a pull request above all, so do not add a trigger here for one.
   macos:
-    runs-on: macos-latest
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 60
+    env:
+      # The Python that .python-version pins comes from uv, never from whatever the Mac has installed.
+      UV_PYTHON_PREFERENCE: only-managed
     steps:
       - uses: actions/checkout@v7
       # uv provisions the interpreter itself (.python-version pins 3.12), so there's no
